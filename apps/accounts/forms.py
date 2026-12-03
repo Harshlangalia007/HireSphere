@@ -12,6 +12,7 @@ from django.core.validators import URLValidator
 
 from apps.accounts.models import Candidate, User
 from apps.accounts.validators import validate_phone_number, validate_resume_file
+from apps.companies.models import Company, RecruiterEmployment
 
 
 class CandidateRegistrationForm(forms.Form):
@@ -289,5 +290,195 @@ class CandidateProfileForm(forms.ModelForm):
             raise ValidationError(
                 "Cannot remove the current resume while uploading a new file or adding a new URL."
             )
+
+        return cleaned_data
+
+
+class CompanyClaimFormMixin(forms.Form):
+    """Shared company selection/creation and employment claim validation."""
+
+    existing_company = forms.ModelChoiceField(
+        label="Select Existing Company",
+        queryset=Company.objects.none(),
+        required=False,
+        empty_label="— Or enter a new company below —",
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+    company_name = forms.CharField(
+        label="New Company Name",
+        max_length=200,
+        required=False,
+        widget=forms.TextInput(
+            attrs={"class": "form-control", "placeholder": "e.g. Acme Technologies Pvt Ltd"}
+        ),
+    )
+    industry = forms.CharField(
+        label="Industry",
+        max_length=100,
+        required=False,
+        widget=forms.TextInput(
+            attrs={"class": "form-control", "placeholder": "e.g. Software & Cloud"}
+        ),
+    )
+    location = forms.CharField(
+        label="Company Location",
+        max_length=150,
+        required=False,
+        widget=forms.TextInput(
+            attrs={"class": "form-control", "placeholder": "e.g. Bengaluru, India"}
+        ),
+    )
+    website = forms.URLField(
+        label="Company Website (HTTP/HTTPS)",
+        max_length=255,
+        required=False,
+        validators=[URLValidator(schemes=["http", "https"])],
+        widget=forms.URLInput(
+            attrs={"class": "form-control", "placeholder": "https://example.com"}
+        ),
+    )
+    employer_name = forms.CharField(
+        label="Claimed Employer Name",
+        max_length=200,
+        required=False,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control",
+                "placeholder": "Leave blank to match the company name above",
+            }
+        ),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["existing_company"].queryset = Company.objects.filter(
+            company_status=Company.CompanyStatus.ACTIVE
+        ).order_by("company_name")
+
+    def clean_company_name(self):
+        return (self.cleaned_data.get("company_name") or "").strip()
+
+    def clean_industry(self):
+        return (self.cleaned_data.get("industry") or "").strip() or None
+
+    def clean_location(self):
+        return (self.cleaned_data.get("location") or "").strip() or None
+
+    def clean_website(self):
+        return (self.cleaned_data.get("website") or "").strip() or None
+
+    def clean_employer_name(self):
+        return (self.cleaned_data.get("employer_name") or "").strip()
+
+    def validate_company_selection(self, cleaned_data):
+        existing = cleaned_data.get("existing_company")
+        company_name = cleaned_data.get("company_name") or ""
+
+        if not existing and not company_name:
+            raise ValidationError(
+                "Please select an existing company or enter a new company name."
+            )
+
+        if existing and company_name:
+            raise ValidationError(
+                "Please either select an existing company or enter a new company, not both."
+            )
+
+        if not existing and company_name:
+            if Company.objects.filter(company_name__iexact=company_name).exists():
+                self.add_error(
+                    "company_name",
+                    "This company is already registered. Please select it from 'Select Existing Company' above.",
+                )
+
+        if not cleaned_data.get("employer_name"):
+            cleaned_data["employer_name"] = existing.company_name if existing else company_name
+
+        return cleaned_data
+
+
+class RecruiterRegistrationForm(CompanyClaimFormMixin):
+    """Form for registering a single-role RECRUITER account with company & employment claim."""
+
+    email = forms.EmailField(
+        label="Work Email Address",
+        max_length=255,
+        widget=forms.EmailInput(
+            attrs={"class": "form-control", "placeholder": "recruiter@company.com", "autofocus": True}
+        ),
+    )
+    password1 = forms.CharField(
+        label="Password",
+        strip=False,
+        widget=forms.PasswordInput(
+            attrs={"class": "form-control", "autocomplete": "new-password"}
+        ),
+        help_text=password_validation.password_validators_help_text_html(),
+    )
+    password2 = forms.CharField(
+        label="Confirm Password",
+        strip=False,
+        widget=forms.PasswordInput(
+            attrs={"class": "form-control", "autocomplete": "new-password"}
+        ),
+    )
+
+    field_order = [
+        "email",
+        "password1",
+        "password2",
+        "existing_company",
+        "company_name",
+        "industry",
+        "location",
+        "website",
+        "employer_name",
+    ]
+
+    def clean_email(self):
+        email = (self.cleaned_data.get("email") or "").strip().lower()
+        if User.objects.filter(email__iexact=email).exists():
+            raise ValidationError("An account with this email address already exists.")
+        return email
+
+    def clean(self):
+        cleaned_data = super().clean()
+        password1 = cleaned_data.get("password1")
+        password2 = cleaned_data.get("password2")
+
+        if password1 and password2 and password1 != password2:
+            self.add_error("password2", "The two password fields did not match.")
+        elif password1:
+            temp_user = User(
+                email=cleaned_data.get("email", ""),
+                account_role=User.AccountRole.RECRUITER,
+            )
+            try:
+                password_validation.validate_password(password1, user=temp_user)
+            except ValidationError as exc:
+                self.add_error("password1", exc)
+
+        return self.validate_company_selection(cleaned_data)
+
+
+class RecruiterEmploymentForm(CompanyClaimFormMixin):
+    """Form allowing a logged-in recruiter to submit an employment claim."""
+
+    def __init__(self, *args, recruiter=None, **kwargs):
+        self.recruiter = recruiter
+        super().__init__(*args, **kwargs)
+
+    def clean(self):
+        cleaned_data = super().clean()
+        cleaned_data = self.validate_company_selection(cleaned_data)
+        existing = cleaned_data.get("existing_company")
+
+        if self.recruiter and existing:
+            if RecruiterEmployment.objects.filter(
+                recruiter=self.recruiter, company=existing
+            ).exists():
+                raise ValidationError(
+                    "You have already submitted an employment claim for this company."
+                )
 
         return cleaned_data

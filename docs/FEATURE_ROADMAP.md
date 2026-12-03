@@ -28,7 +28,7 @@ This document defines the incremental, feature-by-feature development plan for *
 | 01 | Project Foundation & Database Alignment | `docs/features/01_project_foundation.md` | Initial Scaffold | `COMPLETED` |
 | 02 | Authentication & Single-Role Access Control | `docs/features/02_authentication.md` | 01 | `COMPLETED` |
 | 03 | Candidate Profile & Resume Management | `docs/features/03_candidate_profile.md` | 02 | `COMPLETED` |
-| 04 | Recruiter Registration & Employment Submission | `docs/features/04_recruiter_registration.md` | 02 | `PLANNED` |
+| 04 | Recruiter Registration & Employment Submission | `docs/features/04_recruiter_registration.md` | 02 | `COMPLETED` |
 | 05 | Company Management & Recruiter Associations | `docs/features/05_company_management.md` | 04 | `PLANNED` |
 | 06 | Recruiter Verification & LinkedIn Integration | `docs/features/06_recruiter_verification.md` | 04, 05 | `PLANNED` |
 | 07 | Internal Job Management & Status History | `docs/features/07_internal_job_management.md` | 05, 06 | `PLANNED` |
@@ -82,7 +82,7 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Expected Deliverables**:
   - Recruiter onboarding flow, employment claim form, and initial pending-verification state.
 - **Testing Requirements**: Recruiter signup flow, employment record creation, preventing candidate access to recruiter onboarding.
-- **Status**: `PLANNED`
+- **Status**: `COMPLETED`
 
 ### Feature 05 — Company Management & Recruiter Associations
 - **Description**: Manage company profiles and associate multiple recruiters with the same company while tracking employment status, mapped to `companies` and `recruiter_employments`.
@@ -101,11 +101,11 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Status**: `PLANNED`
 
 ### Feature 07 — Internal Job Management & Status History
-- **Description**: Enable recruiters to create, edit, close, and manage internal job postings belonging to their associated company (allowing posting even while unapproved with approval status clearly displayed), recording every status transition in `job_status_history`.
+- **Description**: Enable verified/approved recruiters to create, edit, close, and manage internal job postings strictly locked to their verified company (blocking unapproved recruiters and preventing company switching), recording every status transition in `job_status_history`.
 - **Dependencies**: Features 05, 06.
 - **Expected Deliverables**:
-  - `jobs` app models/forms/views for internal job CRUD, recruiter ownership checks, approval-status badge display, and transactional status history logging.
-- **Testing Requirements**: Recruiter posting with approval status visibility, company ownership enforcement, job status transition and history log tests.
+  - `jobs` app models/forms/views for internal job CRUD, verified-recruiter gate, locked verified-company assignment, and transactional status history logging.
+- **Testing Requirements**: Unapproved recruiter blocked from posting, company locked to verified employment, job ownership enforcement, job status transition and history log tests.
 - **Status**: `PLANNED`
 
 ### Feature 08 — External Job Aggregation & Fetch Logging

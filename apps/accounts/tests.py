@@ -10,8 +10,9 @@ from django.test import RequestFactory, TestCase, TransactionTestCase, override_
 from django.urls import reverse
 from django.views import View
 
-from apps.accounts.models import Candidate
+from apps.accounts.models import Candidate, Recruiter
 from apps.accounts.permissions import RoleRequiredMixin, role_required
+from apps.companies.models import Company, RecruiterEmployment
 
 User = get_user_model()
 
@@ -524,3 +525,197 @@ class CandidateResumeDownloadTests(TransactionTestCase):
                 body = b"".join(dl_resp.streaming_content)
                 dl_resp.close()
                 self.assertTrue(body.startswith(b"%PDF-1.4"))
+
+
+class RecruiterRegistrationAndEmploymentTests(TestCase):
+    """Verify Feature 04 recruiter onboarding, company linking, and RBAC."""
+
+    def setUp(self):
+        self.existing_company = Company.objects.create(
+            company_name="Nimbus Systems",
+            industry="Cloud",
+            location="Pune, India",
+            website="https://nimbus.example.com",
+            company_status=Company.CompanyStatus.ACTIVE,
+        )
+        self.inactive_company = Company.objects.create(
+            company_name="Dormant Corp",
+            company_status=Company.CompanyStatus.INACTIVE,
+        )
+
+    def test_recruiter_registration_with_new_company_creates_pending_records(self):
+        response = self.client.post(
+            reverse("accounts:register_recruiter"),
+            {
+                "email": "Recruiter1@Acme.COM",
+                "password1": "HireSphere!2026",
+                "password2": "HireSphere!2026",
+                "company_name": "Acme Tech Pvt Ltd",
+                "industry": "FinTech",
+                "location": "Ahmedabad",
+                "website": "https://acmetech.example.com",
+                "employer_name": "",
+                # Tampering attempts must be ignored
+                "account_role": "ADMIN",
+                "approval_status": "APPROVED",
+                "verification_status": "VERIFIED",
+            },
+        )
+        self.assertRedirects(response, reverse("accounts:recruiter_dashboard"))
+
+        user = User.objects.get(email="recruiter1@acme.com")
+        self.assertEqual(user.account_role, User.AccountRole.RECRUITER)
+        self.assertEqual(user.account_status, User.AccountStatus.ACTIVE)
+
+        recruiter = Recruiter.objects.get(user=user)
+        self.assertEqual(recruiter.linkedin_status, Recruiter.LinkedInStatus.NOT_CONNECTED)
+        self.assertEqual(recruiter.approval_status, Recruiter.ApprovalStatus.PENDING)
+
+        company = Company.objects.get(company_name="Acme Tech Pvt Ltd")
+        self.assertEqual(company.company_status, Company.CompanyStatus.ACTIVE)
+
+        employment = RecruiterEmployment.objects.get(recruiter=recruiter, company=company)
+        self.assertEqual(employment.employer_name, "Acme Tech Pvt Ltd")
+        self.assertEqual(
+            employment.verification_method, RecruiterEmployment.VerificationMethod.MANUAL
+        )
+        self.assertEqual(
+            employment.verification_status, RecruiterEmployment.VerificationStatus.PENDING
+        )
+
+        dash_resp = self.client.get(reverse("accounts:recruiter_dashboard"))
+        self.assertEqual(dash_resp.status_code, 200)
+        self.assertContains(dash_resp, "Connect LinkedIn (Coming in Feature 06)")
+        self.assertContains(dash_resp, "Acme Tech Pvt Ltd")
+
+    def test_recruiter_registration_with_existing_company_and_duplicate_guard(self):
+        # Typing an existing active company name case-insensitively is blocked with guidance
+        dup_name_resp = self.client.post(
+            reverse("accounts:register_recruiter"),
+            {
+                "email": "hr1@nimbus.example.com",
+                "password1": "HireSphere!2026",
+                "password2": "HireSphere!2026",
+                "company_name": "nimbus systems",
+            },
+        )
+        self.assertEqual(dup_name_resp.status_code, 200)
+        self.assertContains(dup_name_resp, "already registered")
+        self.assertEqual(User.objects.count(), 0)
+
+        # Selecting the existing company succeeds without creating a duplicate company
+        ok_resp = self.client.post(
+            reverse("accounts:register_recruiter"),
+            {
+                "email": "hr1@nimbus.example.com",
+                "password1": "HireSphere!2026",
+                "password2": "HireSphere!2026",
+                "existing_company": self.existing_company.company_id,
+                "employer_name": "Nimbus Systems India",
+            },
+        )
+        self.assertRedirects(ok_resp, reverse("accounts:recruiter_dashboard"))
+        self.assertEqual(Company.objects.filter(company_name__iexact="Nimbus Systems").count(), 1)
+
+        recruiter = Recruiter.objects.get(user__email="hr1@nimbus.example.com")
+        employment = RecruiterEmployment.objects.get(recruiter=recruiter)
+        self.assertEqual(employment.company, self.existing_company)
+        self.assertEqual(employment.employer_name, "Nimbus Systems India")
+
+    def test_recruiter_registration_validation_and_duplicate_email_rollback(self):
+        # Missing company selection and new company name
+        missing_resp = self.client.post(
+            reverse("accounts:register_recruiter"),
+            {
+                "email": "hr2@example.com",
+                "password1": "HireSphere!2026",
+                "password2": "HireSphere!2026",
+            },
+        )
+        self.assertEqual(missing_resp.status_code, 200)
+        self.assertContains(missing_resp, "select an existing company or enter a new company name")
+
+        # Duplicate email must not create an orphan company
+        User.objects.create_user(
+            email="taken@example.com",
+            password="HireSphere!2026",
+            account_role=User.AccountRole.CANDIDATE,
+        )
+        dup_email_resp = self.client.post(
+            reverse("accounts:register_recruiter"),
+            {
+                "email": "TAKEN@example.com",
+                "password1": "HireSphere!2026",
+                "password2": "HireSphere!2026",
+                "company_name": "Orphan Check Co",
+            },
+        )
+        self.assertEqual(dup_email_resp.status_code, 200)
+        self.assertFalse(Company.objects.filter(company_name="Orphan Check Co").exists())
+
+    def test_recruiter_routes_enforce_recruiter_role(self):
+        protected_urls = [
+            reverse("accounts:recruiter_dashboard"),
+            reverse("accounts:recruiter_employment_submit"),
+        ]
+        for url in protected_urls:
+            self.assertEqual(self.client.get(url).status_code, 302)
+
+        candidate_user = User.objects.create_user(
+            email="cand_only@example.com",
+            password="HireSphere!2026",
+            account_role=User.AccountRole.CANDIDATE,
+            account_status=User.AccountStatus.ACTIVE,
+        )
+        admin_user = User.objects.create_superuser(
+            email="admin_only@example.com",
+            password="HireSphere!2026",
+        )
+
+        for non_recruiter in (candidate_user, admin_user):
+            self.client.force_login(non_recruiter)
+            for url in protected_urls:
+                self.assertEqual(self.client.get(url).status_code, 403)
+            # Already logged-in users cannot access recruiter registration
+            self.assertRedirects(
+                self.client.get(reverse("accounts:register_recruiter")),
+                reverse("core:home"),
+            )
+
+    def test_recruiter_can_submit_additional_employment_and_block_duplicate(self):
+        rec_user = User.objects.create_user(
+            email="multi_emp@example.com",
+            password="HireSphere!2026",
+            account_role=User.AccountRole.RECRUITER,
+            account_status=User.AccountStatus.ACTIVE,
+        )
+        recruiter = Recruiter.objects.create(user=rec_user)
+        RecruiterEmployment.objects.create(
+            recruiter=recruiter,
+            company=self.existing_company,
+            employer_name="Nimbus Systems",
+            verification_method=RecruiterEmployment.VerificationMethod.MANUAL,
+            verification_status=RecruiterEmployment.VerificationStatus.PENDING,
+        )
+
+        self.client.force_login(rec_user)
+
+        # Duplicate claim for same company must be rejected gracefully
+        dup_resp = self.client.post(
+            reverse("accounts:recruiter_employment_submit"),
+            {"existing_company": self.existing_company.company_id},
+        )
+        self.assertEqual(dup_resp.status_code, 200)
+        self.assertContains(dup_resp, "already submitted an employment claim for this company")
+
+        # Submitting claim for a new active company succeeds
+        add_resp = self.client.post(
+            reverse("accounts:recruiter_employment_submit"),
+            {
+                "company_name": "Orbit Labs",
+                "industry": "AI",
+                "location": "Bengaluru",
+            },
+        )
+        self.assertRedirects(add_resp, reverse("accounts:recruiter_dashboard"))
+        self.assertEqual(RecruiterEmployment.objects.filter(recruiter=recruiter).count(), 2)

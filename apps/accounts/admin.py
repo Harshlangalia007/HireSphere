@@ -4,7 +4,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
 from apps.accounts.forms import AdminUserChangeForm, AdminUserCreationForm
-from apps.accounts.models import Candidate, User
+from apps.accounts.models import Candidate, Recruiter, User
 
 
 @admin.register(User)
@@ -49,3 +49,18 @@ class CandidateAdmin(admin.ModelAdmin):
 
     list_display = ("candidate_id", "full_name", "user", "phone", "location")
     search_fields = ("full_name", "user__email", "location")
+
+
+@admin.register(Recruiter)
+class RecruiterAdmin(admin.ModelAdmin):
+    """Recruiter verification admin view."""
+
+    list_display = (
+        "recruiter_id",
+        "user",
+        "linkedin_status",
+        "approval_status",
+        "linkedin_connected_at",
+    )
+    list_filter = ("linkedin_status", "approval_status")
+    search_fields = ("user__email", "linkedin_member_id")

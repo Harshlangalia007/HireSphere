@@ -7,6 +7,9 @@ from apps.accounts.views import (
     CandidateProfileUpdateView,
     CandidateRegistrationView,
     CandidateResumeDownloadView,
+    RecruiterDashboardView,
+    RecruiterEmploymentCreateView,
+    RecruiterRegistrationView,
     UserLoginView,
     UserLogoutView,
     UserPasswordChangeDoneView,
@@ -24,6 +27,11 @@ urlpatterns = [
         name="register_candidate",
     ),
     path(
+        "register/recruiter/",
+        RecruiterRegistrationView.as_view(),
+        name="register_recruiter",
+    ),
+    path(
         "candidate/profile/",
         CandidateProfileDetailView.as_view(),
         name="candidate_profile",
@@ -37,6 +45,16 @@ urlpatterns = [
         "candidate/resume/",
         CandidateResumeDownloadView.as_view(),
         name="candidate_resume_download",
+    ),
+    path(
+        "recruiter/dashboard/",
+        RecruiterDashboardView.as_view(),
+        name="recruiter_dashboard",
+    ),
+    path(
+        "recruiter/employment/submit/",
+        RecruiterEmploymentCreateView.as_view(),
+        name="recruiter_employment_submit",
     ),
     path(
         "password-change/",

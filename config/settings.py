@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     # HireSphere apps
     "apps.core",
     "apps.accounts",
+    "apps.companies",
 ]
 
 MIDDLEWARE = [

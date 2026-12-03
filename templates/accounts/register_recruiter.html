@@ -1,0 +1,77 @@
+{% extends "base/base.html" %}
+
+{% block title %}Recruiter Registration — HireSphere{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body p-4">
+                <h1 class="h4 fw-bold mb-1">Create Recruiter Account</h1>
+                <p class="text-muted small mb-4">
+                    Register with your work email and company details to submit your employment claim for verification.
+                </p>
+
+                {% if form.non_field_errors %}
+                    <div class="alert alert-danger" role="alert">
+                        {% for error in form.non_field_errors %}
+                            <div>{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+
+                <form method="post" novalidate>
+                    {% csrf_token %}
+
+                    <h2 class="h6 text-uppercase text-muted fw-semibold mb-3">1. Account Credentials</h2>
+                    <div class="mb-3">
+                        <label for="{{ form.email.id_for_label }}" class="form-label">{{ form.email.label }}</label>
+                        {{ form.email }}
+                        {% if form.email.errors %}
+                            <div class="text-danger small mt-1">{{ form.email.errors.0 }}</div>
+                        {% endif %}
+                    </div>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-6">
+                            <label for="{{ form.password1.id_for_label }}" class="form-label">{{ form.password1.label }}</label>
+                            {{ form.password1 }}
+                            {% if form.password1.errors %}
+                                <div class="text-danger small mt-1">{{ form.password1.errors.0 }}</div>
+                            {% endif %}
+                            {% if form.password1.help_text %}
+                                <div class="form-text">{{ form.password1.help_text|safe }}</div>
+                            {% endif %}
+                        </div>
+                        <div class="col-md-6">
+                            <label for="{{ form.password2.id_for_label }}" class="form-label">{{ form.password2.label }}</label>
+                            {{ form.password2 }}
+                            {% if form.password2.errors %}
+                                <div class="text-danger small mt-1">{{ form.password2.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <hr class="my-4">
+
+                    <h2 class="h6 text-uppercase text-muted fw-semibold mb-3">2. Company &amp; Employment Claim</h2>
+                    {% include "accounts/_company_claim_fields.html" %}
+
+                    <div class="alert alert-info small mb-4" role="alert">
+                        New recruiter accounts start with <strong>PENDING</strong> verification. LinkedIn identity connection (Feature 06) and verification approval are required before posting internal jobs.
+                    </div>
+
+                    <div class="d-grid">
+                        <button type="submit" class="btn btn-primary">Register as Recruiter</button>
+                    </div>
+                </form>
+
+                <hr class="my-4">
+                <p class="small text-muted mb-0">
+                    Already have an account? <a href="{% url 'accounts:login' %}">Sign in here</a>
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

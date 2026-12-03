@@ -38,6 +38,11 @@
                             <a class="nav-link" href="{% url 'accounts:candidate_profile' %}">My Profile</a>
                         </li>
                     {% endif %}
+                    {% if user.is_recruiter %}
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'accounts:recruiter_dashboard' %}">Recruiter Dashboard</a>
+                        </li>
+                    {% endif %}
                     {% if user.is_admin %}
                         <li class="nav-item">
                             <a class="nav-link" href="{% url 'admin:index' %}">Django Admin</a>
@@ -57,7 +62,10 @@
                         <a class="nav-link" href="{% url 'accounts:login' %}">Login</a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link" href="{% url 'accounts:register_candidate' %}">Register</a>
+                        <a class="nav-link" href="{% url 'accounts:register_candidate' %}">Candidate Register</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="{% url 'accounts:register_recruiter' %}">Recruiter Sign Up</a>
                     </li>
                 {% endif %}
             </ul>

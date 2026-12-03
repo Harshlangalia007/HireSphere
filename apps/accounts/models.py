@@ -138,3 +138,59 @@ class Candidate(models.Model):
         total = len(fields)
         percentage = int((completed / total) * 100)
         return completed, total, percentage
+
+
+class Recruiter(models.Model):
+    """Recruiter profile and verification status mapped to `recruiters`."""
+
+    class LinkedInStatus(models.TextChoices):
+        NOT_CONNECTED = "NOT_CONNECTED", "Not Connected"
+        CONNECTED = "CONNECTED", "Connected"
+        FAILED = "FAILED", "Failed"
+
+    class ApprovalStatus(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        APPROVED = "APPROVED", "Approved"
+        REJECTED = "REJECTED", "Rejected"
+
+    recruiter_id = models.BigAutoField(primary_key=True)
+    user = models.OneToOneField(
+        User,
+        on_delete=models.CASCADE,
+        db_column="user_id",
+        related_name="recruiter_profile",
+    )
+    linkedin_member_id = models.CharField(
+        max_length=150,
+        unique=True,
+        blank=True,
+        null=True,
+    )
+    linkedin_status = models.CharField(
+        max_length=20,
+        choices=LinkedInStatus.choices,
+        default=LinkedInStatus.NOT_CONNECTED,
+    )
+    approval_status = models.CharField(
+        max_length=20,
+        choices=ApprovalStatus.choices,
+        default=ApprovalStatus.PENDING,
+    )
+    linkedin_connected_at = models.DateTimeField(blank=True, null=True)
+
+    class Meta:
+        managed = False
+        db_table = "recruiters"
+        verbose_name = "Recruiter"
+        verbose_name_plural = "Recruiters"
+
+    def __str__(self):
+        return f"{self.user.email} ({self.approval_status})"
+
+    @property
+    def is_approved(self):
+        return self.approval_status == self.ApprovalStatus.APPROVED
+
+    @property
+    def is_linkedin_connected(self):
+        return self.linkedin_status == self.LinkedInStatus.CONNECTED
