@@ -1,0 +1,114 @@
+{% extends "base/base.html" %}
+
+{% block title %}Companies — HireSphere{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3 mb-4">
+    <div>
+        <h1 class="h3 fw-bold mb-1">Companies</h1>
+        <p class="text-muted mb-0">Explore organizations hiring on HireSphere.</p>
+    </div>
+    {% if user.is_authenticated and user.is_admin %}
+        <a href="{% url 'companies:company_create' %}" class="btn btn-primary">Add Company</a>
+    {% endif %}
+</div>
+
+<form method="get" class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+        <div class="row g-2 align-items-center">
+            <div class="col-md-{% if user.is_authenticated and user.is_admin %}6{% else %}9{% endif %}">
+                <input
+                    type="search"
+                    name="q"
+                    value="{{ search_query }}"
+                    class="form-control"
+                    placeholder="Search by company name, industry, or location..."
+                >
+            </div>
+            {% if user.is_authenticated and user.is_admin %}
+                <div class="col-md-3">
+                    <select name="status" class="form-select">
+                        <option value="ALL" {% if status_filter == 'ALL' or not status_filter %}selected{% endif %}>All Statuses</option>
+                        <option value="ACTIVE" {% if status_filter == 'ACTIVE' %}selected{% endif %}>Active</option>
+                        <option value="INACTIVE" {% if status_filter == 'INACTIVE' %}selected{% endif %}>Inactive</option>
+                    </select>
+                </div>
+            {% endif %}
+            <div class="col-md-3 d-grid d-md-flex gap-2">
+                <button type="submit" class="btn btn-outline-primary flex-grow-1">Search</button>
+                {% if search_query or status_filter %}
+                    <a href="{% url 'companies:company_list' %}" class="btn btn-outline-secondary">Clear</a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</form>
+
+{% if companies %}
+    <div class="row g-4">
+        {% for company in companies %}
+            <div class="col-md-6 col-lg-4">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body d-flex flex-column p-4">
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                            <h2 class="h5 fw-semibold mb-0">{{ company.company_name }}</h2>
+                            {% if user.is_authenticated and user.is_admin %}
+                                <span class="badge text-bg-{% if company.company_status == 'ACTIVE' %}success{% else %}secondary{% endif %}">
+                                    {{ company.company_status }}
+                                </span>
+                            {% endif %}
+                        </div>
+
+                        <p class="small text-muted mb-2">
+                            {{ company.industry|default:"Industry not specified" }}
+                            {% if company.location %}
+                                &middot; {{ company.location }}
+                            {% endif %}
+                        </p>
+
+                        <p class="small text-muted mb-3">
+                            <strong>{{ company.verified_recruiter_count }}</strong> verified recruiter{{ company.verified_recruiter_count|pluralize }}
+                        </p>
+
+                        <div class="mt-auto">
+                            <a href="{% url 'companies:company_detail' company.company_id %}" class="btn btn-outline-primary btn-sm">
+                                View Company
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+
+    {% if is_paginated %}
+        <nav aria-label="Company pagination" class="mt-4">
+            <ul class="pagination justify-content-center">
+                {% if page_obj.has_previous %}
+                    <li class="page-item">
+                        <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if search_query %}&q={{ search_query|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}">
+                            Previous
+                        </a>
+                    </li>
+                {% endif %}
+                <li class="page-item disabled">
+                    <span class="page-link">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+                </li>
+                {% if page_obj.has_next %}
+                    <li class="page-item">
+                        <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if search_query %}&q={{ search_query|urlencode }}{% endif %}{% if status_filter %}&status={{ status_filter|urlencode }}{% endif %}">
+                            Next
+                        </a>
+                    </li>
+                {% endif %}
+            </ul>
+        </nav>
+    {% endif %}
+{% else %}
+    <div class="card border-0 shadow-sm">
+        <div class="card-body p-4 text-center text-muted">
+            No companies matched your search.
+        </div>
+    </div>
+{% endif %}
+{% endblock %}

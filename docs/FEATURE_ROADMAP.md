@@ -29,7 +29,7 @@ This document defines the incremental, feature-by-feature development plan for *
 | 02 | Authentication & Single-Role Access Control | `docs/features/02_authentication.md` | 01 | `COMPLETED` |
 | 03 | Candidate Profile & Resume Management | `docs/features/03_candidate_profile.md` | 02 | `COMPLETED` |
 | 04 | Recruiter Registration & Employment Submission | `docs/features/04_recruiter_registration.md` | 02 | `COMPLETED` |
-| 05 | Company Management & Recruiter Associations | `docs/features/05_company_management.md` | 04 | `PLANNED` |
+| 05 | Company Management & Recruiter Associations | `docs/features/05_company_management.md` | 04 | `COMPLETED` |
 | 06 | Recruiter Verification & LinkedIn Integration | `docs/features/06_recruiter_verification.md` | 04, 05 | `PLANNED` |
 | 07 | Internal Job Management & Status History | `docs/features/07_internal_job_management.md` | 05, 06 | `PLANNED` |
 | 08 | External Job Aggregation & Fetch Logging | `docs/features/08_external_job_aggregation.md` | 01 | `PLANNED` |
@@ -90,7 +90,7 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Expected Deliverables**:
   - Company creation/selection, company detail pages, and multi-recruiter association logic.
 - **Testing Requirements**: Multiple recruiters linked to one company, duplicate/invalid company constraints, authorization checks.
-- **Status**: `PLANNED`
+- **Status**: `COMPLETED`
 
 ### Feature 06 — Recruiter Verification & LinkedIn Integration
 - **Description**: Connect recruiter LinkedIn accounts using actual supported LinkedIn OAuth/API scopes, inspect what fields are genuinely returned, and combine available identity evidence with an honest admin verification fallback (never faking employment verification).

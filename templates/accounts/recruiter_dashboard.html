@@ -83,7 +83,11 @@
                     <tbody>
                         {% for emp in employments %}
                             <tr>
-                                <td class="fw-semibold">{{ emp.company.company_name }}</td>
+                                <td class="fw-semibold">
+                                    <a href="{% url 'companies:company_detail' emp.company.company_id %}">
+                                        {{ emp.company.company_name }}
+                                    </a>
+                                </td>
                                 <td>{{ emp.employer_name|default:emp.company.company_name }}</td>
                                 <td><span class="badge text-bg-light border">{{ emp.verification_method }}</span></td>
                                 <td>

@@ -336,6 +336,18 @@ class RecruiterEmploymentCreateView(RoleRequiredMixin, FormView):
     form_class = RecruiterEmploymentForm
     success_url = reverse_lazy("accounts:recruiter_dashboard")
 
+    def get_initial(self):
+        initial = super().get_initial()
+        company_id = (self.request.GET.get("company") or "").strip()
+        if company_id.isdigit():
+            company = Company.objects.filter(
+                company_id=int(company_id),
+                company_status=Company.CompanyStatus.ACTIVE,
+            ).first()
+            if company is not None:
+                initial["existing_company"] = company
+        return initial
+
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
         kwargs["recruiter"] = get_or_create_recruiter_profile(self.request.user)
