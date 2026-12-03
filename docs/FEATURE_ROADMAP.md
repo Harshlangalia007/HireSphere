@@ -26,7 +26,7 @@ This document defines the incremental, feature-by-feature development plan for *
 | # | Feature | Spec File | Dependencies | Status |
 |---|---|---|---|---|
 | 01 | Project Foundation & Database Alignment | `docs/features/01_project_foundation.md` | Initial Scaffold | `COMPLETED` |
-| 02 | Authentication & Single-Role Access Control | `docs/features/02_authentication.md` | 01 | `PLANNED` |
+| 02 | Authentication & Single-Role Access Control | `docs/features/02_authentication.md` | 01 | `COMPLETED` |
 | 03 | Candidate Profile & Resume Management | `docs/features/03_candidate_profile.md` | 02 | `PLANNED` |
 | 04 | Recruiter Registration & Employment Submission | `docs/features/04_recruiter_registration.md` | 02 | `PLANNED` |
 | 05 | Company Management & Recruiter Associations | `docs/features/05_company_management.md` | 04 | `PLANNED` |
@@ -66,7 +66,7 @@ This document defines the incremental, feature-by-feature development plan for *
   - `accounts` app with authentication views, forms, role decorators/mixins, and Bootstrap 5 auth templates.
   - Enforcement that each user account holds exactly one role.
 - **Testing Requirements**: Registration, login/logout, invalid credential rejection, role-based access denial tests, duplicate email/account checks.
-- **Status**: `PLANNED`
+- **Status**: `COMPLETED`
 
 ### Feature 03 — Candidate Profile & Resume Management
 - **Description**: Allow candidates to create, view, and edit their profile and upload or link a resume with strict file type and size validation, mapped to `candidates`.
@@ -101,11 +101,11 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Status**: `PLANNED`
 
 ### Feature 07 — Internal Job Management & Status History
-- **Description**: Enable approved recruiters to create, edit, close, and manage internal job postings belonging to their verified company, recording every status transition in `job_status_history`.
+- **Description**: Enable recruiters to create, edit, close, and manage internal job postings belonging to their associated company (allowing posting even while unapproved with approval status clearly displayed), recording every status transition in `job_status_history`.
 - **Dependencies**: Features 05, 06.
 - **Expected Deliverables**:
-  - `jobs` app models/forms/views for internal job CRUD, recruiter ownership checks, and transactional status history logging.
-- **Testing Requirements**: Unapproved recruiter blocked from posting, company ownership enforcement, job status transition and history log tests.
+  - `jobs` app models/forms/views for internal job CRUD, recruiter ownership checks, approval-status badge display, and transactional status history logging.
+- **Testing Requirements**: Recruiter posting with approval status visibility, company ownership enforcement, job status transition and history log tests.
 - **Status**: `PLANNED`
 
 ### Feature 08 — External Job Aggregation & Fetch Logging

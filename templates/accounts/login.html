@@ -1,0 +1,56 @@
+{% extends "base/base.html" %}
+
+{% block title %}Sign In — HireSphere{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6 col-lg-5">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body p-4">
+                <h1 class="h4 fw-bold mb-1">Sign In to HireSphere</h1>
+                <p class="text-muted small mb-4">Use your registered email and password.</p>
+
+                {% if form.non_field_errors %}
+                    <div class="alert alert-danger" role="alert">
+                        {% for error in form.non_field_errors %}
+                            <div>{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+
+                <form method="post" novalidate>
+                    {% csrf_token %}
+                    <div class="mb-3">
+                        <label for="{{ form.username.id_for_label }}" class="form-label">{{ form.username.label }}</label>
+                        {{ form.username }}
+                        {% if form.username.errors %}
+                            <div class="text-danger small mt-1">{{ form.username.errors.0 }}</div>
+                        {% endif %}
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="{{ form.password.id_for_label }}" class="form-label">{{ form.password.label }}</label>
+                        {{ form.password }}
+                        {% if form.password.errors %}
+                            <div class="text-danger small mt-1">{{ form.password.errors.0 }}</div>
+                        {% endif %}
+                    </div>
+
+                    <div class="d-grid mt-4">
+                        <button type="submit" class="btn btn-primary">Sign In</button>
+                    </div>
+                </form>
+
+                <hr class="my-4">
+                <p class="small text-muted mb-1">
+                    Looking for jobs?
+                    <a href="{% url 'accounts:register_candidate' %}">Create a Candidate account</a>
+                </p>
+                <p class="small text-muted mb-0">
+                    Hiring for a company? Recruiter registration will be added in Feature 04.
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

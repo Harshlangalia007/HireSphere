@@ -12,13 +12,13 @@
 
 ## 2. Inspected 19-Table Schema Inventory
 
-All 19 base tables were inspected read-only in Feature 01 (see [01_schema_inspection.sql](sql/01_schema_inspection.sql)). All 19 tables currently contain `0` rows, and no Django internal tables (`django_migrations`, `django_session`, etc.) exist yet.
+All 19 base tables were inspected read-only in Feature 01 (see [01_schema_inspection.sql](sql/01_schema_inspection.sql)). In Feature 02, `users.last_login` (`DATETIME NULL`) was added via an approved non-destructive migration and Django's internal system tables (`django_migrations`, `django_session`, `django_content_type`, `auth_permission`, `auth_group`, `auth_group_permissions`, `django_admin_log`) were initialized cleanly without creating `auth_user` or altering the remaining 18 business tables.
 
 ### A. Accounts & Companies
 
 | Table | Primary Key | Key Columns & Constraints | Foreign Keys |
 |---|---|---|---|
-| `users` | `user_id` (`bigint`) | `email` (`UNIQUE`), `password_hash`, `account_role` (`ENUM('CANDIDATE','RECRUITER','ADMIN')`), `account_status` (`ENUM('ACTIVE','SUSPENDED','PENDING')`, default `'PENDING'`), `created_at` | — |
+| `users` | `user_id` (`bigint`) | `email` (`UNIQUE`), `password_hash`, `last_login` (`datetime`, added in Feature 02), `account_role` (`ENUM('CANDIDATE','RECRUITER','ADMIN')`), `account_status` (`ENUM('ACTIVE','SUSPENDED','PENDING')`, default `'PENDING'`), `created_at` | — |
 | `candidates` | `candidate_id` (`bigint`) | `user_id` (`UNIQUE`), `full_name`, `phone`, `location`, `resume_url`, `profile_summary` | `user_id -> users.user_id` |
 | `recruiters` | `recruiter_id` (`bigint`) | `user_id` (`UNIQUE`), `linkedin_member_id` (`UNIQUE`), `linkedin_status` (`ENUM('NOT_CONNECTED','CONNECTED','FAILED')`), `approval_status` (`ENUM('PENDING','APPROVED','REJECTED')`), `linkedin_connected_at` | `user_id -> users.user_id` |
 | `companies` | `company_id` (`bigint`) | `company_name`, `industry`, `location`, `website`, `company_status` (`ENUM('ACTIVE','INACTIVE')`), `created_at` | — |
@@ -71,15 +71,14 @@ Our read-only inspection revealed six concrete schema details that must be accou
 3. **`users` Table vs. Django `AbstractBaseUser` / `login()`**:
    The `users` table has `user_id`, `email`, `password_hash`, `account_role`, `account_status`, and `created_at`. It does **not** currently have:
    - a `password` column name (solved in Django by mapping `password = models.CharField(max_length=255, db_column='password_hash')` without altering the DB),
-   - a `last_login` column (Django's `login()` signal `update_last_login` updates `last_login` unless we either add a nullable `last_login datetime NULL` column with user approval OR disconnect `user_logged_in` -> `update_last_login`),
-   - an `is_superuser` column (can be handled cleanly as a Python `@property` tied to `account_role == 'ADMIN'` and `account_status == 'ACTIVE'`, or using custom views alongside Django Admin).
-   We will finalize and request approval for the exact `users` + `migrate` strategy in **Feature 02 (`02_authentication.md`)**.
+   - a `last_login` column (resolved in Feature 02 via approved Option B migration `accounts.0002_add_users_last_login` adding `last_login DATETIME NULL`),
+   - an `is_superuser` column (handled via Python `@property` tied to `account_role == 'ADMIN'` and `account_status == 'ACTIVE'`).
 4. **Django Internal Tables**:
-   `django_migrations`, `django_session`, `django_content_type`, `auth_permission`, and `django_admin_log` do not exist yet in `hiresphere`. We have **not** run `manage.py migrate` yet so that `AUTH_USER_MODEL` (`accounts.User`) can be configured first in Feature 02 before creating Django's system tables (`sessions`, `contenttypes`, `admin`).
+   Initialized in Feature 02 after setting `AUTH_USER_MODEL = "accounts.User"`, so `django_admin_log.user_id` references `users.user_id` directly and no `auth_user` table was created.
 5. **MariaDB `ENUM` Columns & `managed = False` Strategy**:
-   All status/type columns use MariaDB `ENUM(...)`. In Django models, mapping these tables with `managed = False` and `CharField(choices=...)` avoids destructive Django migration diffs while preserving MariaDB's database-level `ENUM` enforcement.
+   All status/type columns use MariaDB `ENUM(...)`. In Django models, mapping these tables with `managed = False` and `CharField(choices=...)` (with `SeparateDatabaseAndState` + `CREATE TABLE IF NOT EXISTS` in initial migrations for `test_hiresphere` compatibility) avoids destructive migration diffs while preserving MariaDB's database-level `ENUM` enforcement.
 6. **Test Database Privileges**:
-   `SHOW GRANTS FOR CURRENT_USER()` confirmed `hiresphere_user@localhost` currently has privileges only on `hiresphere.*`, not `test_hiresphere.*`. Before running database-backed Django `TestCase` suites in Feature 02+, `hiresphere_user` will need privileges on `test_hiresphere.*` (so Django's test runner never touches `hiresphere`).
+   Privileges on `test_hiresphere.*` were granted to `hiresphere_user@localhost`, enabling isolated MariaDB test runs without touching `hiresphere`.
 
 ---
 
