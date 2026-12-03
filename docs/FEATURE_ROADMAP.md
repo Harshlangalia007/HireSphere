@@ -25,7 +25,7 @@ This document defines the incremental, feature-by-feature development plan for *
 
 | # | Feature | Spec File | Dependencies | Status |
 |---|---|---|---|---|
-| 01 | Project Foundation & Database Alignment | `docs/features/01_project_foundation.md` | Initial Scaffold | `PLANNED` |
+| 01 | Project Foundation & Database Alignment | `docs/features/01_project_foundation.md` | Initial Scaffold | `COMPLETED` |
 | 02 | Authentication & Single-Role Access Control | `docs/features/02_authentication.md` | 01 | `PLANNED` |
 | 03 | Candidate Profile & Resume Management | `docs/features/03_candidate_profile.md` | 02 | `PLANNED` |
 | 04 | Recruiter Registration & Employment Submission | `docs/features/04_recruiter_registration.md` | 02 | `PLANNED` |
@@ -57,7 +57,7 @@ This document defines the incremental, feature-by-feature development plan for *
   - Base Bootstrap 5 layout templates and static CSS/JS entry points.
   - Verified database connectivity and `manage.py check`.
 - **Testing Requirements**: Database connection check, schema verification queries, base template rendering test.
-- **Status**: `PLANNED`
+- **Status**: `COMPLETED`
 
 ### Feature 02 — Authentication & Single-Role Access Control
 - **Description**: User registration, login, logout, password hashing via Django auth, and strict single-role enforcement (`CANDIDATE`, `RECRUITER`, `ADMIN`) mapped to `users`.

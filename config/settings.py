@@ -34,7 +34,7 @@ ALLOWED_HOSTS = [
     if host.strip()
 ]
 
-# Application definition (Django built-ins only at scaffold stage)
+# Application definition
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -42,6 +42,8 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    # HireSphere apps
+    "apps.core",
 ]
 
 MIDDLEWARE = [

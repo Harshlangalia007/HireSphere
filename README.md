@@ -53,8 +53,8 @@ Ensure the following are installed on your Linux system:
 ### 2. Activate Virtual Environment & Install Dependencies
 
 ```bash
-python3 -m venv venv
-source venv/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
@@ -66,17 +66,18 @@ Copy `.env.example` to `.env` and fill in your local values (never commit `.env`
 cp .env.example .env
 ```
 
-Update `DJANGO_SECRET_KEY`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, and `DB_PORT` in `.env` to match your local MariaDB setup.
+Update `DJANGO_SECRET_KEY`, `DB_NAME` (`hiresphere`, lowercase), `DB_USER`, `DB_PASSWORD`, `DB_HOST`, and `DB_PORT` in `.env` to match your local MariaDB setup.
 
-### 4. Verify Django Configuration
+### 4. Verify Django Configuration & Run Server
 
 Once dependencies are installed and `.env` is configured:
 
 ```bash
 python manage.py check
+python manage.py runserver
 ```
 
-> **Important**: Do **not** run destructive database commands or unreviewed migrations against the existing `hiresphere` database. Schema inspection and model alignment happen in Feature 01.
+> **Important**: Do **not** run destructive database commands or unreviewed migrations against the existing `hiresphere` database. Schema inspection and model alignment are documented in [Database Overview](docs/DATABASE_OVERVIEW.md).
 
 ---
 

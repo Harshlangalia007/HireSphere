@@ -1,0 +1,9 @@
+/* Base HireSphere styles layered over Bootstrap 5 */
+
+body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+.navbar-brand {
+    letter-spacing: 0.02em;
+}
