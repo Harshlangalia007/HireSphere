@@ -48,6 +48,9 @@
                     {% endif %}
                     {% if user.is_admin %}
                         <li class="nav-item">
+                            <a class="nav-link" href="{% url 'accounts:admin_recruiter_verification' %}">Recruiter Verification</a>
+                        </li>
+                        <li class="nav-item">
                             <a class="nav-link" href="{% url 'admin:index' %}">Django Admin</a>
                         </li>
                     {% endif %}

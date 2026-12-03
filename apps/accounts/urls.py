@@ -3,10 +3,14 @@
 from django.urls import path
 
 from apps.accounts.views import (
+    AdminEmploymentReviewView,
+    AdminRecruiterVerificationListView,
     CandidateProfileDetailView,
     CandidateProfileUpdateView,
     CandidateRegistrationView,
     CandidateResumeDownloadView,
+    LinkedInCallbackView,
+    LinkedInConnectView,
     RecruiterDashboardView,
     RecruiterEmploymentCreateView,
     RecruiterRegistrationView,
@@ -55,6 +59,26 @@ urlpatterns = [
         "recruiter/employment/submit/",
         RecruiterEmploymentCreateView.as_view(),
         name="recruiter_employment_submit",
+    ),
+    path(
+        "recruiter/linkedin/connect/",
+        LinkedInConnectView.as_view(),
+        name="linkedin_connect",
+    ),
+    path(
+        "recruiter/linkedin/callback/",
+        LinkedInCallbackView.as_view(),
+        name="linkedin_callback",
+    ),
+    path(
+        "admin/recruiters/",
+        AdminRecruiterVerificationListView.as_view(),
+        name="admin_recruiter_verification",
+    ),
+    path(
+        "admin/recruiters/employments/<int:employment_id>/review/",
+        AdminEmploymentReviewView.as_view(),
+        name="admin_employment_review",
     ),
     path(
         "password-change/",

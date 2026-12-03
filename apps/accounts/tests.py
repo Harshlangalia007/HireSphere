@@ -2,7 +2,9 @@
 
 import os
 import tempfile
+from unittest.mock import Mock, patch
 
+import requests
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import HttpResponse
@@ -12,6 +14,11 @@ from django.views import View
 
 from apps.accounts.models import Candidate, Recruiter
 from apps.accounts.permissions import RoleRequiredMixin, role_required
+from apps.accounts.verification import (
+    can_post_internal_jobs,
+    check_email_domain_match,
+    get_verified_companies,
+)
 from apps.companies.models import Company, RecruiterEmployment
 
 User = get_user_model()
@@ -585,7 +592,7 @@ class RecruiterRegistrationAndEmploymentTests(TestCase):
 
         dash_resp = self.client.get(reverse("accounts:recruiter_dashboard"))
         self.assertEqual(dash_resp.status_code, 200)
-        self.assertContains(dash_resp, "Connect LinkedIn (Coming in Feature 06)")
+        self.assertContains(dash_resp, "Connect LinkedIn")
         self.assertContains(dash_resp, "Acme Tech Pvt Ltd")
 
     def test_recruiter_registration_with_existing_company_and_duplicate_guard(self):
@@ -719,3 +726,271 @@ class RecruiterRegistrationAndEmploymentTests(TestCase):
         )
         self.assertRedirects(add_resp, reverse("accounts:recruiter_dashboard"))
         self.assertEqual(RecruiterEmployment.objects.filter(recruiter=recruiter).count(), 2)
+
+
+@override_settings(
+    LINKEDIN_CLIENT_ID="test-client-id",
+    LINKEDIN_CLIENT_SECRET="test-client-secret",
+    LINKEDIN_REDIRECT_URI="",
+)
+class RecruiterVerificationAndLinkedInTests(TestCase):
+    """Verify Feature 06 LinkedIn OIDC connect/reconnect and Admin verification queue."""
+
+    def setUp(self):
+        self.company = Company.objects.create(
+            company_name="Acme Corp",
+            website="https://www.acmecorp.com",
+            company_status=Company.CompanyStatus.ACTIVE,
+        )
+        self.second_company = Company.objects.create(
+            company_name="Beta Labs",
+            website="https://betalabs.io",
+            company_status=Company.CompanyStatus.ACTIVE,
+        )
+        self.recruiter_user = User.objects.create_user(
+            email="hr@acmecorp.com",
+            password="HireSphere!2026",
+            account_role=User.AccountRole.RECRUITER,
+            account_status=User.AccountStatus.ACTIVE,
+        )
+        self.recruiter = Recruiter.objects.create(user=self.recruiter_user)
+        self.employment = RecruiterEmployment.objects.create(
+            recruiter=self.recruiter,
+            company=self.company,
+            employer_name="Acme Corp",
+            verification_method=RecruiterEmployment.VerificationMethod.MANUAL,
+            verification_status=RecruiterEmployment.VerificationStatus.PENDING,
+        )
+
+        self.other_rec_user = User.objects.create_user(
+            email="other@gmail.com",
+            password="HireSphere!2026",
+            account_role=User.AccountRole.RECRUITER,
+            account_status=User.AccountStatus.ACTIVE,
+        )
+        self.other_recruiter = Recruiter.objects.create(
+            user=self.other_rec_user,
+            linkedin_member_id="li-member-taken",
+            linkedin_status=Recruiter.LinkedInStatus.CONNECTED,
+        )
+
+        self.candidate_user = User.objects.create_user(
+            email="cand_ver@example.com",
+            password="HireSphere!2026",
+            account_role=User.AccountRole.CANDIDATE,
+            account_status=User.AccountStatus.ACTIVE,
+        )
+        self.admin_user = User.objects.create_superuser(
+            email="admin_ver@example.com",
+            password="HireSphere!2026",
+        )
+
+    def test_domain_match_helper(self):
+        self.assertEqual(check_email_domain_match("hr@acmecorp.com", "https://www.acmecorp.com"), "MATCH")
+        self.assertEqual(check_email_domain_match("hr@gmail.com", "https://acmecorp.com"), "MISMATCH")
+        self.assertEqual(check_email_domain_match("hr@acmecorp.com", ""), "N/A")
+
+    @override_settings(LINKEDIN_CLIENT_ID="", LINKEDIN_CLIENT_SECRET="")
+    def test_unconfigured_linkedin_credentials_handled_safely(self):
+        self.client.force_login(self.recruiter_user)
+        dash = self.client.get(reverse("accounts:recruiter_dashboard"))
+        self.assertContains(dash, "not configured")
+
+        resp = self.client.post(reverse("accounts:linkedin_connect"))
+        self.assertRedirects(resp, reverse("accounts:recruiter_dashboard"))
+
+    def test_linkedin_routes_enforce_recruiter_role(self):
+        connect_url = reverse("accounts:linkedin_connect")
+        callback_url = reverse("accounts:linkedin_callback")
+
+        self.assertEqual(self.client.post(connect_url).status_code, 302)
+        self.assertEqual(self.client.get(callback_url).status_code, 302)
+
+        for non_recruiter in (self.candidate_user, self.admin_user):
+            self.client.force_login(non_recruiter)
+            self.assertEqual(self.client.post(connect_url).status_code, 403)
+            self.assertEqual(self.client.get(callback_url).status_code, 403)
+
+    @patch("apps.accounts.linkedin.requests.get")
+    @patch("apps.accounts.linkedin.requests.post")
+    def test_linkedin_oidc_connect_and_reconnect_flow(self, mock_post, mock_get):
+        self.client.force_login(self.recruiter_user)
+
+        connect_resp = self.client.post(reverse("accounts:linkedin_connect"))
+        self.assertEqual(connect_resp.status_code, 302)
+        self.assertIn("https://www.linkedin.com/oauth/v2/authorization", connect_resp.url)
+        self.assertIn("scope=openid+profile+email", connect_resp.url)
+
+        state = self.client.session["linkedin_oauth_state"]
+
+        token_resp = Mock(status_code=200)
+        token_resp.json.return_value = {"access_token": "tok-123"}
+        mock_post.return_value = token_resp
+
+        userinfo_resp = Mock(status_code=200)
+        userinfo_resp.json.return_value = {
+            "sub": "li-member-001",
+            "name": "HR Lead",
+            "email": "hr@acmecorp.com",
+            "email_verified": True,
+        }
+        mock_get.return_value = userinfo_resp
+
+        cb_resp = self.client.get(
+            reverse("accounts:linkedin_callback"),
+            {"code": "auth-code-1", "state": state},
+        )
+        self.assertRedirects(cb_resp, reverse("accounts:recruiter_dashboard"))
+
+        self.recruiter.refresh_from_db()
+        self.employment.refresh_from_db()
+        self.assertEqual(self.recruiter.linkedin_member_id, "li-member-001")
+        self.assertEqual(self.recruiter.linkedin_status, Recruiter.LinkedInStatus.CONNECTED)
+        self.assertIsNotNone(self.recruiter.linkedin_connected_at)
+        # Never fake employment or recruiter approval on OIDC connect
+        self.assertEqual(self.recruiter.approval_status, Recruiter.ApprovalStatus.PENDING)
+        self.assertEqual(
+            self.employment.verification_status, RecruiterEmployment.VerificationStatus.PENDING
+        )
+
+        # Dashboard always allows reconnecting LinkedIn
+        dash = self.client.get(reverse("accounts:recruiter_dashboard"))
+        self.assertContains(dash, "Reconnect LinkedIn")
+        reconnect_resp = self.client.post(reverse("accounts:linkedin_connect"))
+        self.assertEqual(reconnect_resp.status_code, 302)
+
+    @patch("apps.accounts.linkedin.requests.get")
+    @patch("apps.accounts.linkedin.requests.post")
+    def test_linkedin_callback_error_cases_and_duplicate_member_id(self, mock_post, mock_get):
+        self.client.force_login(self.recruiter_user)
+
+        # 1. State mismatch
+        session = self.client.session
+        session["linkedin_oauth_state"] = "expected-state"
+        session.save()
+        bad_state = self.client.get(
+            reverse("accounts:linkedin_callback"),
+            {"code": "abc", "state": "wrong-state"},
+        )
+        self.assertRedirects(bad_state, reverse("accounts:recruiter_dashboard"))
+        self.recruiter.refresh_from_db()
+        self.assertEqual(self.recruiter.linkedin_status, Recruiter.LinkedInStatus.FAILED)
+
+        # 2. User denied access
+        session = self.client.session
+        session["linkedin_oauth_state"] = "state-2"
+        session.save()
+        denied = self.client.get(
+            reverse("accounts:linkedin_callback"),
+            {"error": "access_denied", "state": "state-2"},
+        )
+        self.assertRedirects(denied, reverse("accounts:recruiter_dashboard"))
+        self.recruiter.refresh_from_db()
+        self.assertEqual(self.recruiter.linkedin_status, Recruiter.LinkedInStatus.FAILED)
+
+        # 3. Network timeout on token exchange
+        mock_post.side_effect = requests.Timeout("timed out")
+        session = self.client.session
+        session["linkedin_oauth_state"] = "state-3"
+        session.save()
+        timeout_resp = self.client.get(
+            reverse("accounts:linkedin_callback"),
+            {"code": "abc", "state": "state-3"},
+        )
+        self.assertRedirects(timeout_resp, reverse("accounts:recruiter_dashboard"))
+        self.recruiter.refresh_from_db()
+        self.assertEqual(self.recruiter.linkedin_status, Recruiter.LinkedInStatus.FAILED)
+
+        # 4. Duplicate linkedin_member_id already bound to another recruiter
+        mock_post.side_effect = None
+        ok_token = Mock(status_code=200)
+        ok_token.json.return_value = {"access_token": "tok-dup"}
+        mock_post.return_value = ok_token
+
+        dup_userinfo = Mock(status_code=200)
+        dup_userinfo.json.return_value = {"sub": "li-member-taken"}
+        mock_get.return_value = dup_userinfo
+
+        session = self.client.session
+        session["linkedin_oauth_state"] = "state-4"
+        session.save()
+        dup_resp = self.client.get(
+            reverse("accounts:linkedin_callback"),
+            {"code": "abc", "state": "state-4"},
+        )
+        self.assertRedirects(dup_resp, reverse("accounts:recruiter_dashboard"))
+        self.recruiter.refresh_from_db()
+        self.assertEqual(self.recruiter.linkedin_status, Recruiter.LinkedInStatus.FAILED)
+        self.assertIsNone(self.recruiter.linkedin_member_id)
+
+    def test_admin_verification_queue_requires_linkedin_connected_and_updates_status(self):
+        queue_url = reverse("accounts:admin_recruiter_verification")
+        review_url = reverse(
+            "accounts:admin_employment_review",
+            kwargs={"employment_id": self.employment.employment_id},
+        )
+
+        # Non-admins blocked
+        for blocked in (self.candidate_user, self.recruiter_user):
+            self.client.force_login(blocked)
+            self.assertEqual(self.client.get(queue_url).status_code, 403)
+            self.assertEqual(
+                self.client.post(review_url, {"action": "approve"}).status_code, 403
+            )
+
+        self.client.force_login(self.admin_user)
+        queue_resp = self.client.get(queue_url)
+        self.assertEqual(queue_resp.status_code, 200)
+        self.assertContains(queue_resp, "hr@acmecorp.com")
+        self.assertContains(queue_resp, "MATCH")
+
+        # Cannot approve before LinkedIn is connected
+        self.assertFalse(can_post_internal_jobs(self.recruiter_user))
+        blocked_approve = self.client.post(review_url, {"action": "approve"})
+        self.assertRedirects(blocked_approve, f"{queue_url}?status=PENDING")
+        self.employment.refresh_from_db()
+        self.recruiter.refresh_from_db()
+        self.assertEqual(
+            self.employment.verification_status, RecruiterEmployment.VerificationStatus.PENDING
+        )
+        self.assertEqual(self.recruiter.approval_status, Recruiter.ApprovalStatus.PENDING)
+
+        # Simulate LinkedIn OIDC connected, then Admin approves
+        self.recruiter.linkedin_status = Recruiter.LinkedInStatus.CONNECTED
+        self.recruiter.linkedin_member_id = "li-ok-999"
+        self.recruiter.save()
+
+        approve_resp = self.client.post(review_url, {"action": "approve"})
+        self.assertRedirects(approve_resp, f"{queue_url}?status=PENDING")
+        self.employment.refresh_from_db()
+        self.recruiter.refresh_from_db()
+        self.assertEqual(
+            self.employment.verification_status, RecruiterEmployment.VerificationStatus.VERIFIED
+        )
+        self.assertIsNotNone(self.employment.verified_at)
+        self.assertIsNotNone(self.employment.checked_at)
+        self.assertEqual(self.recruiter.approval_status, Recruiter.ApprovalStatus.APPROVED)
+        self.assertTrue(can_post_internal_jobs(self.recruiter_user))
+        self.assertEqual(list(get_verified_companies(self.recruiter)), [self.company])
+
+        # Second pending claim rejected does NOT revoke APPROVED while first stays VERIFIED
+        second_emp = RecruiterEmployment.objects.create(
+            recruiter=self.recruiter,
+            company=self.second_company,
+            employer_name="Beta Labs",
+            verification_method=RecruiterEmployment.VerificationMethod.MANUAL,
+            verification_status=RecruiterEmployment.VerificationStatus.PENDING,
+        )
+        second_review_url = reverse(
+            "accounts:admin_employment_review",
+            kwargs={"employment_id": second_emp.employment_id},
+        )
+        self.client.post(second_review_url, {"action": "reject"})
+        self.recruiter.refresh_from_db()
+        self.assertEqual(self.recruiter.approval_status, Recruiter.ApprovalStatus.APPROVED)
+
+        # Rejecting the remaining VERIFIED claim transitions recruiter to REJECTED
+        self.client.post(review_url, {"action": "reject"})
+        self.recruiter.refresh_from_db()
+        self.assertEqual(self.recruiter.approval_status, Recruiter.ApprovalStatus.REJECTED)
+        self.assertFalse(can_post_internal_jobs(self.recruiter_user))

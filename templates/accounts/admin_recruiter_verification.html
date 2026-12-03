@@ -1,0 +1,136 @@
+{% extends "base/base.html" %}
+
+{% block title %}Recruiter Verification Queue — HireSphere{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3 mb-4">
+    <div>
+        <h1 class="h3 fw-bold mb-1">Recruiter Verification Queue</h1>
+        <p class="text-muted mb-0">
+            Review recruiter LinkedIn OIDC connections and approve or reject company employment claims.
+        </p>
+    </div>
+</div>
+
+<ul class="nav nav-pills mb-4">
+    <li class="nav-item">
+        <a class="nav-link {% if status_filter == 'PENDING' %}active{% endif %}" href="?status=PENDING">
+            Pending ({{ pending_count }})
+        </a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if status_filter == 'VERIFIED' %}active{% endif %}" href="?status=VERIFIED">
+            Verified ({{ verified_count }})
+        </a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if status_filter == 'REJECTED' %}active{% endif %}" href="?status=REJECTED">
+            Rejected ({{ rejected_count }})
+        </a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if status_filter == 'ALL' %}active{% endif %}" href="?status=ALL">
+            All ({{ all_count }})
+        </a>
+    </li>
+</ul>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-body p-0">
+        {% if rows %}
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Recruiter Email</th>
+                            <th>LinkedIn</th>
+                            <th>Company</th>
+                            <th>Claimed Employer</th>
+                            <th>Domain Match</th>
+                            <th>Status</th>
+                            <th class="text-end">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in rows %}
+                            {% with emp=item.employment %}
+                                <tr>
+                                    <td>
+                                        <div class="fw-semibold">{{ emp.recruiter.user.email }}</div>
+                                        <div class="small text-muted">
+                                            Approval: {{ emp.recruiter.approval_status }}
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <span class="badge text-bg-{% if emp.recruiter.is_linkedin_connected %}success{% elif emp.recruiter.linkedin_status == 'FAILED' %}danger{% else %}secondary{% endif %}">
+                                            {{ emp.recruiter.linkedin_status }}
+                                        </span>
+                                        {% if emp.recruiter.linkedin_member_id %}
+                                            <div class="small text-muted text-truncate" style="max-width: 140px;" title="{{ emp.recruiter.linkedin_member_id }}">
+                                                ID: {{ emp.recruiter.linkedin_member_id }}
+                                            </div>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <a href="{% url 'companies:company_detail' emp.company.company_id %}">
+                                            {{ emp.company.company_name }}
+                                        </a>
+                                    </td>
+                                    <td>{{ emp.employer_name|default:emp.company.company_name }}</td>
+                                    <td>
+                                        {% if item.domain_match == 'MATCH' %}
+                                            <span class="badge text-bg-success">MATCH</span>
+                                        {% elif item.domain_match == 'MISMATCH' %}
+                                            <span class="badge text-bg-warning">MISMATCH</span>
+                                        {% else %}
+                                            <span class="badge text-bg-light border text-muted">N/A</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <span class="badge text-bg-{% if emp.verification_status == 'VERIFIED' %}success{% elif emp.verification_status == 'REJECTED' %}danger{% else %}warning{% endif %}">
+                                            {{ emp.verification_status }}
+                                        </span>
+                                    </td>
+                                    <td class="text-end">
+                                        <div class="d-inline-flex gap-1">
+                                            <form method="post" action="{% url 'accounts:admin_employment_review' emp.employment_id %}">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="action" value="approve">
+                                                <input type="hidden" name="next_status" value="{{ status_filter }}">
+                                                <button
+                                                    type="submit"
+                                                    class="btn btn-success btn-sm"
+                                                    {% if not emp.recruiter.is_linkedin_connected or emp.verification_status == 'VERIFIED' %}disabled{% endif %}
+                                                    title="{% if not emp.recruiter.is_linkedin_connected %}Recruiter must connect LinkedIn first{% else %}Approve employment claim{% endif %}"
+                                                >
+                                                    Approve
+                                                </button>
+                                            </form>
+                                            <form method="post" action="{% url 'accounts:admin_employment_review' emp.employment_id %}">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="action" value="reject">
+                                                <input type="hidden" name="next_status" value="{{ status_filter }}">
+                                                <button
+                                                    type="submit"
+                                                    class="btn btn-outline-danger btn-sm"
+                                                    {% if emp.verification_status == 'REJECTED' %}disabled{% endif %}
+                                                >
+                                                    Reject
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            {% endwith %}
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="p-4 text-center text-muted">
+                No employment claims in this view.
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

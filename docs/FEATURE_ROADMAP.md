@@ -30,7 +30,7 @@ This document defines the incremental, feature-by-feature development plan for *
 | 03 | Candidate Profile & Resume Management | `docs/features/03_candidate_profile.md` | 02 | `COMPLETED` |
 | 04 | Recruiter Registration & Employment Submission | `docs/features/04_recruiter_registration.md` | 02 | `COMPLETED` |
 | 05 | Company Management & Recruiter Associations | `docs/features/05_company_management.md` | 04 | `COMPLETED` |
-| 06 | Recruiter Verification & LinkedIn Integration | `docs/features/06_recruiter_verification.md` | 04, 05 | `PLANNED` |
+| 06 | Recruiter Verification & LinkedIn Integration | `docs/features/06_recruiter_verification.md` | 04, 05 | `COMPLETED` |
 | 07 | Internal Job Management & Status History | `docs/features/07_internal_job_management.md` | 05, 06 | `PLANNED` |
 | 08 | External Job Aggregation & Fetch Logging | `docs/features/08_external_job_aggregation.md` | 01 | `PLANNED` |
 | 09 | Rule-Based Keyword Classification | `docs/features/09_keyword_classification.md` | 07, 08 | `PLANNED` |
@@ -98,7 +98,7 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Expected Deliverables**:
   - LinkedIn OAuth flow (or documented alternative if employment scopes are restricted), verification status transitions, and admin approval workflow.
 - **Testing Requirements**: OAuth callback error handling, unverified recruiter restriction checks, approval state transition tests.
-- **Status**: `PLANNED`
+- **Status**: `COMPLETED`
 
 ### Feature 07 — Internal Job Management & Status History
 - **Description**: Enable verified/approved recruiters to create, edit, close, and manage internal job postings strictly locked to their verified company (blocking unapproved recruiters and preventing company switching), recording every status transition in `job_status_history`.

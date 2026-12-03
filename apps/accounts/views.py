@@ -2,6 +2,7 @@
 
 import os
 import posixpath
+import secrets
 import uuid
 
 from django.contrib import messages
@@ -16,8 +17,9 @@ from django.contrib.auth.views import (
 from django.core.files.storage import default_storage
 from django.db import IntegrityError, transaction
 from django.http import FileResponse, Http404
-from django.shortcuts import redirect
-from django.urls import reverse_lazy
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse, reverse_lazy
+from django.utils import timezone
 from django.views import View
 from django.views.generic import FormView, TemplateView, UpdateView
 
@@ -29,8 +31,21 @@ from apps.accounts.forms import (
     RecruiterRegistrationForm,
     StyledPasswordChangeForm,
 )
+from apps.accounts.linkedin import (
+    LinkedInOAuthError,
+    build_linkedin_authorization_url,
+    exchange_code_for_token,
+    fetch_linkedin_userinfo,
+    get_linkedin_redirect_uri,
+    is_linkedin_configured,
+)
 from apps.accounts.models import Candidate, Recruiter, User
 from apps.accounts.permissions import RoleRequiredMixin
+from apps.accounts.verification import (
+    can_post_internal_jobs,
+    check_email_domain_match,
+    recalculate_recruiter_approval_status,
+)
 from apps.companies.models import Company, RecruiterEmployment
 
 
@@ -323,6 +338,8 @@ class RecruiterDashboardView(RoleRequiredMixin, TemplateView):
             {
                 "recruiter": recruiter,
                 "employments": employments,
+                "linkedin_configured": is_linkedin_configured(),
+                "can_post_jobs": can_post_internal_jobs(self.request.user),
             }
         )
         return context
@@ -377,3 +394,233 @@ class RecruiterEmploymentCreateView(RoleRequiredMixin, FormView):
             "Employment claim submitted for verification.",
         )
         return super().form_valid(form)
+
+
+class LinkedInConnectView(RoleRequiredMixin, View):
+    """Initiate (or reconnect) LinkedIn OIDC 3-legged OAuth flow for a recruiter."""
+
+    allowed_roles = (User.AccountRole.RECRUITER,)
+    http_method_names = ["post"]
+
+    def post(self, request, *args, **kwargs):
+        if not is_linkedin_configured():
+            messages.warning(
+                request,
+                "LinkedIn OAuth credentials are not configured in .env yet.",
+            )
+            return redirect("accounts:recruiter_dashboard")
+
+        state = secrets.token_urlsafe(32)
+        request.session["linkedin_oauth_state"] = state
+        redirect_uri = get_linkedin_redirect_uri(
+            request, reverse("accounts:linkedin_callback")
+        )
+        return redirect(build_linkedin_authorization_url(redirect_uri, state))
+
+
+class LinkedInCallbackView(RoleRequiredMixin, View):
+    """Handle LinkedIn OIDC callback and record verified LinkedIn member identity."""
+
+    allowed_roles = (User.AccountRole.RECRUITER,)
+    http_method_names = ["get"]
+
+    def _fail(self, request, recruiter, message_text):
+        recruiter.linkedin_status = Recruiter.LinkedInStatus.FAILED
+        recruiter.save(update_fields=["linkedin_status"])
+        messages.error(request, message_text)
+        return redirect("accounts:recruiter_dashboard")
+
+    def get(self, request, *args, **kwargs):
+        recruiter = get_or_create_recruiter_profile(request.user)
+
+        expected_state = request.session.pop("linkedin_oauth_state", None)
+        received_state = (request.GET.get("state") or "").strip()
+        if (
+            not expected_state
+            or not received_state
+            or not secrets.compare_digest(expected_state, received_state)
+        ):
+            return self._fail(
+                request,
+                recruiter,
+                "LinkedIn authorization state validation failed. Please try connecting again.",
+            )
+
+        if request.GET.get("error"):
+            return self._fail(
+                request,
+                recruiter,
+                "LinkedIn authorization was cancelled or denied.",
+            )
+
+        code = (request.GET.get("code") or "").strip()
+        if not code:
+            return self._fail(
+                request,
+                recruiter,
+                "Missing LinkedIn authorization code. Please try connecting again.",
+            )
+
+        if not is_linkedin_configured():
+            return self._fail(
+                request,
+                recruiter,
+                "LinkedIn OAuth credentials are not configured.",
+            )
+
+        redirect_uri = get_linkedin_redirect_uri(
+            request, reverse("accounts:linkedin_callback")
+        )
+        try:
+            access_token = exchange_code_for_token(code, redirect_uri)
+            userinfo = fetch_linkedin_userinfo(access_token)
+        except LinkedInOAuthError as exc:
+            return self._fail(request, recruiter, str(exc))
+
+        member_id = userinfo["sub"]
+        if Recruiter.objects.filter(linkedin_member_id=member_id).exclude(pk=recruiter.pk).exists():
+            return self._fail(
+                request,
+                recruiter,
+                "This LinkedIn account is already linked to another recruiter profile.",
+            )
+
+        try:
+            with transaction.atomic():
+                recruiter.linkedin_member_id = member_id
+                recruiter.linkedin_status = Recruiter.LinkedInStatus.CONNECTED
+                recruiter.linkedin_connected_at = timezone.now()
+                recruiter.save(
+                    update_fields=[
+                        "linkedin_member_id",
+                        "linkedin_status",
+                        "linkedin_connected_at",
+                    ]
+                )
+        except IntegrityError:
+            return self._fail(
+                request,
+                recruiter,
+                "This LinkedIn account is already linked to another recruiter profile.",
+            )
+
+        messages.success(
+            request,
+            "LinkedIn account connected successfully. Your employment claim is ready for admin review.",
+        )
+        return redirect("accounts:recruiter_dashboard")
+
+
+class AdminRecruiterVerificationListView(RoleRequiredMixin, TemplateView):
+    """Admin review queue for recruiter LinkedIn identity and employment claims."""
+
+    allowed_roles = (User.AccountRole.ADMIN,)
+    template_name = "accounts/admin_recruiter_verification.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        status_filter = (self.request.GET.get("status") or "PENDING").strip().upper()
+        valid_filters = ("PENDING", "VERIFIED", "REJECTED", "ALL")
+        if status_filter not in valid_filters:
+            status_filter = "PENDING"
+
+        base_qs = RecruiterEmployment.objects.select_related(
+            "recruiter__user",
+            "company",
+        ).order_by("verification_status", "company__company_name", "recruiter__user__email")
+
+        employments_qs = (
+            base_qs
+            if status_filter == "ALL"
+            else base_qs.filter(verification_status=status_filter)
+        )
+
+        rows = []
+        for emp in employments_qs:
+            rows.append(
+                {
+                    "employment": emp,
+                    "domain_match": check_email_domain_match(
+                        emp.recruiter.user.email,
+                        emp.company.website,
+                    ),
+                }
+            )
+
+        context.update(
+            {
+                "status_filter": status_filter,
+                "rows": rows,
+                "pending_count": base_qs.filter(
+                    verification_status=RecruiterEmployment.VerificationStatus.PENDING
+                ).count(),
+                "verified_count": base_qs.filter(
+                    verification_status=RecruiterEmployment.VerificationStatus.VERIFIED
+                ).count(),
+                "rejected_count": base_qs.filter(
+                    verification_status=RecruiterEmployment.VerificationStatus.REJECTED
+                ).count(),
+                "all_count": base_qs.count(),
+            }
+        )
+        return context
+
+
+class AdminEmploymentReviewView(RoleRequiredMixin, View):
+    """POST-only admin endpoint to approve or reject a recruiter employment claim."""
+
+    allowed_roles = (User.AccountRole.ADMIN,)
+    http_method_names = ["post"]
+
+    def post(self, request, employment_id, *args, **kwargs):
+        action = (request.POST.get("action") or "").strip().lower()
+        next_status = (request.POST.get("next_status") or "PENDING").strip().upper()
+        if next_status not in ("PENDING", "VERIFIED", "REJECTED", "ALL"):
+            next_status = "PENDING"
+
+        redirect_url = f"{reverse('accounts:admin_recruiter_verification')}?status={next_status}"
+
+        with transaction.atomic():
+            employment = get_object_or_404(
+                RecruiterEmployment.objects.select_for_update().select_related(
+                    "recruiter__user", "company"
+                ),
+                pk=employment_id,
+            )
+            now = timezone.now()
+
+            if action == "approve":
+                if employment.recruiter.linkedin_status != Recruiter.LinkedInStatus.CONNECTED:
+                    messages.error(
+                        request,
+                        f"Cannot approve {employment.recruiter.user.email} until LinkedIn is connected.",
+                    )
+                    return redirect(redirect_url)
+
+                employment.verification_status = RecruiterEmployment.VerificationStatus.VERIFIED
+                employment.checked_at = now
+                employment.verified_at = now
+                employment.save(
+                    update_fields=["verification_status", "checked_at", "verified_at"]
+                )
+                recalculate_recruiter_approval_status(employment.recruiter)
+                messages.success(
+                    request,
+                    f"Approved {employment.recruiter.user.email} for {employment.company.company_name}.",
+                )
+            elif action == "reject":
+                employment.verification_status = RecruiterEmployment.VerificationStatus.REJECTED
+                employment.checked_at = now
+                employment.verified_at = None
+                employment.save(
+                    update_fields=["verification_status", "checked_at", "verified_at"]
+                )
+                recalculate_recruiter_approval_status(employment.recruiter)
+                messages.info(
+                    request,
+                    f"Rejected {employment.recruiter.user.email} for {employment.company.company_name}.",
+                )
+            else:
+                messages.error(request, "Invalid verification action.")
+
+        return redirect(redirect_url)
