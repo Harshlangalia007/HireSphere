@@ -45,7 +45,7 @@ class UserAdmin(BaseUserAdmin):
 
 @admin.register(Candidate)
 class CandidateAdmin(admin.ModelAdmin):
-    """Minimal Candidate admin view (expanded in Feature 03)."""
+    """Candidate profile admin view."""
 
-    list_display = ("candidate_id", "full_name", "user")
-    search_fields = ("full_name", "user__email")
+    list_display = ("candidate_id", "full_name", "user", "phone", "location")
+    search_fields = ("full_name", "user__email", "location")

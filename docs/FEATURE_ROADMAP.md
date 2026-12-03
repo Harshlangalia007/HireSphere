@@ -27,7 +27,7 @@ This document defines the incremental, feature-by-feature development plan for *
 |---|---|---|---|---|
 | 01 | Project Foundation & Database Alignment | `docs/features/01_project_foundation.md` | Initial Scaffold | `COMPLETED` |
 | 02 | Authentication & Single-Role Access Control | `docs/features/02_authentication.md` | 01 | `COMPLETED` |
-| 03 | Candidate Profile & Resume Management | `docs/features/03_candidate_profile.md` | 02 | `PLANNED` |
+| 03 | Candidate Profile & Resume Management | `docs/features/03_candidate_profile.md` | 02 | `COMPLETED` |
 | 04 | Recruiter Registration & Employment Submission | `docs/features/04_recruiter_registration.md` | 02 | `PLANNED` |
 | 05 | Company Management & Recruiter Associations | `docs/features/05_company_management.md` | 04 | `PLANNED` |
 | 06 | Recruiter Verification & LinkedIn Integration | `docs/features/06_recruiter_verification.md` | 04, 05 | `PLANNED` |
@@ -74,7 +74,7 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Expected Deliverables**:
   - Candidate profile form, view, template, and secure resume upload handling in `media/`.
 - **Testing Requirements**: Profile creation/update, valid/invalid resume file upload rejection, candidate-only authorization check.
-- **Status**: `PLANNED`
+- **Status**: `COMPLETED`
 
 ### Feature 04 — Recruiter Registration & Employment Submission
 - **Description**: Allow recruiters to register with company details and submit employment claims for verification, mapped to `recruiters` and `recruiter_employments`.

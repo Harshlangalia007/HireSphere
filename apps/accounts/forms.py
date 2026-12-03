@@ -8,8 +8,10 @@ from django.contrib.auth.forms import (
     ReadOnlyPasswordHashField,
 )
 from django.core.exceptions import ValidationError
+from django.core.validators import URLValidator
 
-from apps.accounts.models import User
+from apps.accounts.models import Candidate, User
+from apps.accounts.validators import validate_phone_number, validate_resume_file
 
 
 class CandidateRegistrationForm(forms.Form):
@@ -184,3 +186,108 @@ class AdminUserChangeForm(forms.ModelForm):
     class Meta:
         model = User
         fields = ("email", "password", "account_role", "account_status")
+
+
+class CandidateProfileForm(forms.ModelForm):
+    """Form allowing a candidate to update profile fields and resume file or URL."""
+
+    resume_file = forms.FileField(
+        label="Upload Resume File",
+        required=False,
+        widget=forms.ClearableFileInput(
+            attrs={"class": "form-control", "accept": ".pdf,.doc,.docx"}
+        ),
+        help_text="Allowed formats: PDF, DOC, DOCX (max 5 MB).",
+    )
+    resume_url = forms.URLField(
+        label="Or External Resume Link (HTTP/HTTPS)",
+        required=False,
+        max_length=500,
+        validators=[URLValidator(schemes=["http", "https"])],
+        widget=forms.URLInput(
+            attrs={
+                "class": "form-control",
+                "placeholder": "https://drive.google.com/...",
+            }
+        ),
+    )
+    remove_resume = forms.BooleanField(
+        label="Remove current resume",
+        required=False,
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
+    )
+
+    class Meta:
+        model = Candidate
+        fields = ("full_name", "phone", "location", "profile_summary")
+        widgets = {
+            "full_name": forms.TextInput(attrs={"class": "form-control"}),
+            "phone": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "+91 9876543210"}
+            ),
+            "location": forms.TextInput(
+                attrs={"class": "form-control", "placeholder": "e.g. Ahmedabad, Gujarat"}
+            ),
+            "profile_summary": forms.Textarea(
+                attrs={
+                    "class": "form-control",
+                    "rows": 4,
+                    "placeholder": "Summarize your technical skills, projects, and experience...",
+                }
+            ),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Only prefill the external URL input when the stored value is an external link.
+        if self.instance and self.instance.is_external_resume:
+            self.initial["resume_url"] = self.instance.resume_url
+        else:
+            self.initial["resume_url"] = ""
+
+    def clean_full_name(self):
+        full_name = (self.cleaned_data.get("full_name") or "").strip()
+        if not full_name:
+            raise ValidationError("Full name is required.")
+        return full_name
+
+    def clean_phone(self):
+        cleaned = validate_phone_number(self.cleaned_data.get("phone"))
+        return cleaned or None
+
+    def clean_location(self):
+        cleaned = (self.cleaned_data.get("location") or "").strip()
+        return cleaned or None
+
+    def clean_profile_summary(self):
+        cleaned = (self.cleaned_data.get("profile_summary") or "").strip()
+        if len(cleaned) > 5000:
+            raise ValidationError("Profile summary cannot exceed 5000 characters.")
+        return cleaned or None
+
+    def clean_resume_file(self):
+        uploaded_file = self.cleaned_data.get("resume_file")
+        if uploaded_file:
+            validate_resume_file(uploaded_file)
+        return uploaded_file
+
+    def clean_resume_url(self):
+        return (self.cleaned_data.get("resume_url") or "").strip()
+
+    def clean(self):
+        cleaned_data = super().clean()
+        resume_file = cleaned_data.get("resume_file")
+        resume_url = cleaned_data.get("resume_url")
+        remove_resume = cleaned_data.get("remove_resume")
+
+        if resume_file and resume_url:
+            raise ValidationError(
+                "Please either upload a resume file or provide an external resume URL, not both."
+            )
+
+        if remove_resume and (resume_file or resume_url):
+            raise ValidationError(
+                "Cannot remove the current resume while uploading a new file or adding a new URL."
+            )
+
+        return cleaned_data

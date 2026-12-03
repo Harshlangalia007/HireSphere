@@ -1,8 +1,12 @@
-"""Automated tests for Feature 02: Authentication & Single-Role Access Control."""
+"""Automated tests for Feature 02 & Feature 03 (accounts & candidate profile)."""
+
+import os
+import tempfile
 
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import HttpResponse
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.views import View
 
@@ -267,3 +271,256 @@ class RoleBasedAccessControlTests(TestCase):
         admin_req.user = self.admin
         admin_resp = view(admin_req)
         self.assertEqual(admin_resp.status_code, 200)
+
+
+class CandidateProfileTests(TestCase):
+    """Verify Feature 03 candidate profile management, resume upload/URL, and security."""
+
+    def setUp(self):
+        self.candidate_user = User.objects.create_user(
+            email="profile_cand@example.com",
+            password="HireSphere!2026",
+            account_role=User.AccountRole.CANDIDATE,
+            account_status=User.AccountStatus.ACTIVE,
+        )
+        self.candidate = Candidate.objects.create(
+            user=self.candidate_user,
+            full_name="Meera Shah",
+        )
+        self.recruiter_user = User.objects.create_user(
+            email="profile_rec@example.com",
+            password="HireSphere!2026",
+            account_role=User.AccountRole.RECRUITER,
+            account_status=User.AccountStatus.ACTIVE,
+        )
+        self.admin_user = User.objects.create_superuser(
+            email="profile_admin@example.com",
+            password="HireSphere!2026",
+        )
+
+    def test_profile_routes_require_candidate_role(self):
+        urls = [
+            reverse("accounts:candidate_profile"),
+            reverse("accounts:candidate_profile_edit"),
+            reverse("accounts:candidate_resume_download"),
+        ]
+        for url in urls:
+            anon_resp = self.client.get(url)
+            self.assertEqual(anon_resp.status_code, 302)
+
+        for non_candidate in (self.recruiter_user, self.admin_user):
+            self.client.force_login(non_candidate)
+            for url in urls:
+                resp = self.client.get(url)
+                self.assertEqual(resp.status_code, 403)
+
+    def test_candidate_can_view_and_update_profile_fields(self):
+        self.client.force_login(self.candidate_user)
+
+        view_resp = self.client.get(reverse("accounts:candidate_profile"))
+        self.assertEqual(view_resp.status_code, 200)
+        self.assertContains(view_resp, "Meera Shah")
+        self.assertContains(view_resp, "20%")
+
+        post_resp = self.client.post(
+            reverse("accounts:candidate_profile_edit"),
+            {
+                "full_name": "Meera K. Shah",
+                "phone": "+91 98765 43210",
+                "location": "Ahmedabad, India",
+                "profile_summary": "BE ICT student focusing on Python, Django, and MariaDB.",
+            },
+        )
+        self.assertRedirects(post_resp, reverse("accounts:candidate_profile"))
+
+        self.candidate.refresh_from_db()
+        self.assertEqual(self.candidate.full_name, "Meera K. Shah")
+        self.assertEqual(self.candidate.phone, "+91 98765 43210")
+        self.assertEqual(self.candidate.location, "Ahmedabad, India")
+        self.assertIn("MariaDB", self.candidate.profile_summary)
+
+    def test_valid_pdf_upload_preserve_and_remove(self):
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                self.client.force_login(self.candidate_user)
+
+                pdf_file = SimpleUploadedFile(
+                    "../../evil_name.pdf",
+                    b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF",
+                    content_type="application/pdf",
+                )
+                with self.captureOnCommitCallbacks(execute=True):
+                    resp = self.client.post(
+                        reverse("accounts:candidate_profile_edit"),
+                        {
+                            "full_name": "Meera Shah",
+                            "phone": "+91 9876543210",
+                            "resume_file": pdf_file,
+                        },
+                    )
+                self.assertRedirects(resp, reverse("accounts:candidate_profile"))
+                self.candidate.refresh_from_db()
+
+                stored_path = self.candidate.resume_url
+                self.assertTrue(stored_path.startswith(f"resumes/{self.candidate_user.user_id}/"))
+                self.assertNotIn("evil_name", stored_path)
+                self.assertNotIn("..", stored_path)
+                self.assertTrue(os.path.exists(os.path.join(tmp_media, stored_path)))
+
+                # Updating phone without touching resume preserves the uploaded file
+                with self.captureOnCommitCallbacks(execute=True):
+                    preserve_resp = self.client.post(
+                        reverse("accounts:candidate_profile_edit"),
+                        {
+                            "full_name": "Meera Shah",
+                            "phone": "+91 9123456789",
+                        },
+                    )
+                self.assertRedirects(preserve_resp, reverse("accounts:candidate_profile"))
+                self.candidate.refresh_from_db()
+                self.assertEqual(self.candidate.resume_url, stored_path)
+
+                # Remove resume clears DB value and deletes file from storage on commit
+                with self.captureOnCommitCallbacks(execute=True):
+                    remove_resp = self.client.post(
+                        reverse("accounts:candidate_profile_edit"),
+                        {
+                            "full_name": "Meera Shah",
+                            "remove_resume": "on",
+                        },
+                    )
+                self.assertRedirects(remove_resp, reverse("accounts:candidate_profile"))
+                self.candidate.refresh_from_db()
+                self.assertIsNone(self.candidate.resume_url)
+                self.assertFalse(os.path.exists(os.path.join(tmp_media, stored_path)))
+
+    def test_invalid_resume_files_and_conflicting_inputs_are_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                self.client.force_login(self.candidate_user)
+
+                # Spoofed PDF (HTML disguised as .pdf)
+                fake_pdf = SimpleUploadedFile(
+                    "resume.pdf",
+                    b"<html><script>alert(1)</script></html>",
+                    content_type="application/pdf",
+                )
+                resp_fake = self.client.post(
+                    reverse("accounts:candidate_profile_edit"),
+                    {"full_name": "Meera Shah", "resume_file": fake_pdf},
+                )
+                self.assertEqual(resp_fake.status_code, 200)
+                self.assertContains(resp_fake, "do not match a valid PDF document")
+
+                # Disallowed extension
+                txt_file = SimpleUploadedFile("notes.txt", b"hello world", content_type="text/plain")
+                resp_ext = self.client.post(
+                    reverse("accounts:candidate_profile_edit"),
+                    {"full_name": "Meera Shah", "resume_file": txt_file},
+                )
+                self.assertEqual(resp_ext.status_code, 200)
+                self.assertContains(resp_ext, "Allowed resume formats are PDF, DOC, and DOCX.")
+
+                # Oversized file (> 5 MB)
+                big_pdf = SimpleUploadedFile(
+                    "big.pdf",
+                    b"%PDF-" + (b"0" * (5 * 1024 * 1024 + 10)),
+                    content_type="application/pdf",
+                )
+                resp_big = self.client.post(
+                    reverse("accounts:candidate_profile_edit"),
+                    {"full_name": "Meera Shah", "resume_file": big_pdf},
+                )
+                self.assertEqual(resp_big.status_code, 200)
+                self.assertContains(resp_big, "must not exceed 5 MB")
+
+                # Both file and external URL submitted together
+                valid_pdf = SimpleUploadedFile(
+                    "cv.pdf", b"%PDF-1.4\n%%EOF", content_type="application/pdf"
+                )
+                resp_both = self.client.post(
+                    reverse("accounts:candidate_profile_edit"),
+                    {
+                        "full_name": "Meera Shah",
+                        "resume_file": valid_pdf,
+                        "resume_url": "https://example.com/cv.pdf",
+                    },
+                )
+                self.assertEqual(resp_both.status_code, 200)
+                self.assertContains(resp_both, "not both")
+
+                # Unsafe URL scheme rejected
+                resp_js = self.client.post(
+                    reverse("accounts:candidate_profile_edit"),
+                    {
+                        "full_name": "Meera Shah",
+                        "resume_url": "javascript:alert(1)",
+                    },
+                )
+                self.assertEqual(resp_js.status_code, 200)
+                self.candidate.refresh_from_db()
+                self.assertIsNone(self.candidate.resume_url)
+
+    def test_external_resume_url_save_and_replace_with_upload(self):
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                self.client.force_login(self.candidate_user)
+
+                resp = self.client.post(
+                    reverse("accounts:candidate_profile_edit"),
+                    {
+                        "full_name": "Meera Shah",
+                        "resume_url": "https://example.com/meera-resume.pdf",
+                    },
+                )
+                self.assertRedirects(resp, reverse("accounts:candidate_profile"))
+                self.candidate.refresh_from_db()
+                self.assertEqual(
+                    self.candidate.resume_url, "https://example.com/meera-resume.pdf"
+                )
+                self.assertTrue(self.candidate.is_external_resume)
+
+                # Download endpoint returns 404 for external URL
+                self.assertEqual(
+                    self.client.get(reverse("accounts:candidate_resume_download")).status_code,
+                    404,
+                )
+
+
+class CandidateResumeDownloadTests(TransactionTestCase):
+    """Test streaming FileResponse resume downloads under autocommit like production."""
+
+    def test_resume_download_serves_uploaded_file(self):
+        candidate_user = User.objects.create_user(
+            email="dl_cand@example.com",
+            password="HireSphere!2026",
+            account_role=User.AccountRole.CANDIDATE,
+            account_status=User.AccountStatus.ACTIVE,
+        )
+        Candidate.objects.create(user=candidate_user, full_name="Meera Shah")
+
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                self.client.force_login(candidate_user)
+
+                pdf_file = SimpleUploadedFile(
+                    "cv.pdf",
+                    b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF",
+                    content_type="application/pdf",
+                )
+                resp = self.client.post(
+                    reverse("accounts:candidate_profile_edit"),
+                    {
+                        "full_name": "Meera Shah",
+                        "resume_file": pdf_file,
+                    },
+                )
+                self.assertRedirects(resp, reverse("accounts:candidate_profile"))
+
+                dl_resp = self.client.get(reverse("accounts:candidate_resume_download"))
+                self.assertEqual(dl_resp.status_code, 200)
+                self.assertEqual(dl_resp["X-Content-Type-Options"], "nosniff")
+                self.assertIn("attachment", dl_resp["Content-Disposition"])
+                body = b"".join(dl_resp.streaming_content)
+                dl_resp.close()
+                self.assertTrue(body.startswith(b"%PDF-1.4"))

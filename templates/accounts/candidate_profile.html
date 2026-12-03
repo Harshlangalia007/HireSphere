@@ -1,0 +1,93 @@
+{% extends "base/base.html" %}
+
+{% block title %}My Candidate Profile — HireSphere{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-9">
+        <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3 mb-4">
+            <div>
+                <h1 class="h3 fw-bold mb-1">{{ candidate.full_name }}</h1>
+                <p class="text-muted mb-0">{{ user.email }}</p>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge text-bg-{% if completeness_percentage == 100 %}success{% else %}secondary{% endif %} px-3 py-2">
+                    Profile {{ completeness_percentage }}% Complete ({{ completed_fields }}/{{ total_fields }})
+                </span>
+                <a href="{% url 'accounts:candidate_profile_edit' %}" class="btn btn-primary">
+                    Edit Profile
+                </a>
+            </div>
+        </div>
+
+        <div class="row g-4">
+            <div class="col-md-5">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body p-4">
+                        <h2 class="h6 text-uppercase text-muted fw-semibold mb-3">Contact Details</h2>
+                        <dl class="mb-0">
+                            <dt class="small text-muted">Email</dt>
+                            <dd class="mb-3">{{ user.email }}</dd>
+
+                            <dt class="small text-muted">Phone</dt>
+                            <dd class="mb-3">{{ candidate.phone|default:"Not provided" }}</dd>
+
+                            <dt class="small text-muted">Location</dt>
+                            <dd class="mb-0">{{ candidate.location|default:"Not provided" }}</dd>
+                        </dl>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-7">
+                <div class="card border-0 shadow-sm mb-4">
+                    <div class="card-body p-4">
+                        <h2 class="h6 text-uppercase text-muted fw-semibold mb-3">Profile Summary</h2>
+                        {% if candidate.profile_summary %}
+                            <p class="mb-0">{{ candidate.profile_summary|linebreaksbr }}</p>
+                        {% else %}
+                            <p class="text-muted mb-0">No profile summary added yet.</p>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <div class="card border-0 shadow-sm">
+                    <div class="card-body p-4">
+                        <h2 class="h6 text-uppercase text-muted fw-semibold mb-3">Resume</h2>
+                        {% if candidate.is_uploaded_resume %}
+                            <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2">
+                                <div>
+                                    <span class="badge text-bg-info mb-1">Uploaded Resume File</span>
+                                    <p class="small text-muted mb-0">Stored securely in HireSphere media storage.</p>
+                                </div>
+                                <a href="{% url 'accounts:candidate_resume_download' %}" class="btn btn-outline-primary btn-sm">
+                                    Download Resume
+                                </a>
+                            </div>
+                        {% elif candidate.is_external_resume %}
+                            <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2">
+                                <div>
+                                    <span class="badge text-bg-info mb-1">External Resume Link</span>
+                                    <p class="small text-muted text-break mb-0">{{ candidate.resume_url }}</p>
+                                </div>
+                                <a
+                                    href="{{ candidate.resume_url }}"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="btn btn-outline-primary btn-sm"
+                                >
+                                    Open Resume
+                                </a>
+                            </div>
+                        {% else %}
+                            <div class="alert alert-warning mb-0" role="alert">
+                                No resume provided yet. Upload a PDF/DOC/DOCX file or add a resume link before applying to internal jobs.
+                            </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

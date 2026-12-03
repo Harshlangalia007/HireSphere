@@ -1,0 +1,114 @@
+{% extends "base/base.html" %}
+
+{% block title %}Edit Candidate Profile — HireSphere{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body p-4">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                        <h1 class="h4 fw-bold mb-1">Edit Candidate Profile</h1>
+                        <p class="text-muted small mb-0">Keep your contact details and resume up to date.</p>
+                    </div>
+                    <a href="{% url 'accounts:candidate_profile' %}" class="btn btn-outline-secondary btn-sm">
+                        Cancel
+                    </a>
+                </div>
+
+                {% if form.non_field_errors %}
+                    <div class="alert alert-danger" role="alert">
+                        {% for error in form.non_field_errors %}
+                            <div>{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+
+                <form method="post" enctype="multipart/form-data" novalidate>
+                    {% csrf_token %}
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label for="{{ form.full_name.id_for_label }}" class="form-label">{{ form.full_name.label }}</label>
+                            {{ form.full_name }}
+                            {% if form.full_name.errors %}
+                                <div class="text-danger small mt-1">{{ form.full_name.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="{{ form.phone.id_for_label }}" class="form-label">{{ form.phone.label }}</label>
+                            {{ form.phone }}
+                            {% if form.phone.errors %}
+                                <div class="text-danger small mt-1">{{ form.phone.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="col-12">
+                            <label for="{{ form.location.id_for_label }}" class="form-label">{{ form.location.label }}</label>
+                            {{ form.location }}
+                            {% if form.location.errors %}
+                                <div class="text-danger small mt-1">{{ form.location.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="col-12">
+                            <label for="{{ form.profile_summary.id_for_label }}" class="form-label">{{ form.profile_summary.label }}</label>
+                            {{ form.profile_summary }}
+                            {% if form.profile_summary.errors %}
+                                <div class="text-danger small mt-1">{{ form.profile_summary.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <hr class="my-4">
+
+                    <h2 class="h6 fw-semibold mb-3">Resume (Choose File Upload or External URL)</h2>
+
+                    {% if object.has_resume %}
+                        <div class="alert alert-light border d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-3">
+                            <div class="small">
+                                <strong>Current resume:</strong>
+                                {% if object.is_uploaded_resume %}
+                                    Uploaded file (<a href="{% url 'accounts:candidate_resume_download' %}">Download</a>)
+                                {% else %}
+                                    External link
+                                {% endif %}
+                            </div>
+                            <div class="form-check mb-0">
+                                {{ form.remove_resume }}
+                                <label class="form-check-label small text-danger" for="{{ form.remove_resume.id_for_label }}">
+                                    {{ form.remove_resume.label }}
+                                </label>
+                            </div>
+                        </div>
+                    {% endif %}
+
+                    <div class="mb-3">
+                        <label for="{{ form.resume_file.id_for_label }}" class="form-label">{{ form.resume_file.label }}</label>
+                        {{ form.resume_file }}
+                        {% if form.resume_file.errors %}
+                            <div class="text-danger small mt-1">{{ form.resume_file.errors.0 }}</div>
+                        {% endif %}
+                        <div class="form-text">{{ form.resume_file.help_text }}</div>
+                    </div>
+
+                    <div class="mb-4">
+                        <label for="{{ form.resume_url.id_for_label }}" class="form-label">{{ form.resume_url.label }}</label>
+                        {{ form.resume_url }}
+                        {% if form.resume_url.errors %}
+                            <div class="text-danger small mt-1">{{ form.resume_url.errors.0 }}</div>
+                        {% endif %}
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button type="submit" class="btn btn-primary">Save Profile</button>
+                        <a href="{% url 'accounts:candidate_profile' %}" class="btn btn-outline-secondary">Cancel</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

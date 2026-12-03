@@ -83,7 +83,7 @@ class User(AbstractBaseUser):
 
 
 class Candidate(models.Model):
-    """Minimal candidate profile record mapped to `candidates` (expanded in Feature 03)."""
+    """Candidate profile record mapped to the existing MariaDB `candidates` table."""
 
     candidate_id = models.BigAutoField(primary_key=True)
     user = models.OneToOneField(
@@ -93,6 +93,10 @@ class Candidate(models.Model):
         related_name="candidate_profile",
     )
     full_name = models.CharField(max_length=150)
+    phone = models.CharField(max_length=20, blank=True, null=True)
+    location = models.CharField(max_length=150, blank=True, null=True)
+    resume_url = models.CharField(max_length=500, blank=True, null=True)
+    profile_summary = models.TextField(blank=True, null=True)
 
     class Meta:
         managed = False
@@ -102,3 +106,35 @@ class Candidate(models.Model):
 
     def __str__(self):
         return self.full_name
+
+    @property
+    def has_resume(self):
+        """Return True if either an uploaded file path or external URL is saved."""
+        return bool((self.resume_url or "").strip())
+
+    @property
+    def is_external_resume(self):
+        """Return True when `resume_url` holds an HTTP/HTTPS link."""
+        value = (self.resume_url or "").strip().lower()
+        return value.startswith("https://") or value.startswith("http://")
+
+    @property
+    def is_uploaded_resume(self):
+        """Return True when `resume_url` points to a local file in `resumes/`."""
+        value = (self.resume_url or "").strip()
+        return value.startswith("resumes/")
+
+    @property
+    def completeness_stats(self):
+        """Return (completed_count, total_count, percentage) for profile completeness."""
+        fields = [
+            self.full_name,
+            self.phone,
+            self.location,
+            self.profile_summary,
+            self.resume_url,
+        ]
+        completed = sum(1 for val in fields if bool((val or "").strip()))
+        total = len(fields)
+        percentage = int((completed / total) * 100)
+        return completed, total, percentage

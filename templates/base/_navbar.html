@@ -33,6 +33,11 @@
                             <span class="badge text-bg-secondary ms-1">{{ user.account_role }}</span>
                         </span>
                     </li>
+                    {% if user.is_candidate %}
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'accounts:candidate_profile' %}">My Profile</a>
+                        </li>
+                    {% endif %}
                     {% if user.is_admin %}
                         <li class="nav-item">
                             <a class="nav-link" href="{% url 'admin:index' %}">Django Admin</a>
