@@ -2,6 +2,7 @@
 
 import os
 
+from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.files.storage import default_storage
@@ -11,6 +12,7 @@ from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.generic import ListView
 
@@ -103,11 +105,33 @@ class ApplyInternalJobView(RoleRequiredMixin, View):
             messages.info(request, "You already have an active application for this job.")
             return redirect("applications:candidate_application_list")
 
+        previous_attempts = list(
+            Application.objects.filter(
+                candidate=candidate,
+                job=job.internal_detail,
+            ).order_by("attempt_number")
+        )
+        max_allowed = int(getattr(settings, "MAX_APPLICATION_ATTEMPTS_PER_JOB", 3))
+        max_attempt = previous_attempts[-1].attempt_number if previous_attempts else 0
+        if max_attempt >= max_allowed:
+            messages.warning(
+                request,
+                f"You have reached the maximum of {max_allowed} application attempts for this job.",
+            )
+            return redirect("jobs:job_detail", job_id=job.job_id)
+
         form = ApplicationCreateForm()
         return render(
             request,
             "applications/apply_form.html",
-            {"job": job, "internal_detail": job.internal_detail, "candidate": candidate, "form": form},
+            {
+                "job": job,
+                "internal_detail": job.internal_detail,
+                "candidate": candidate,
+                "form": form,
+                "previous_attempts": previous_attempts,
+                "next_attempt_number": max_attempt + 1,
+            },
         )
 
     def post(self, request, job_id, *args, **kwargs):
@@ -117,12 +141,27 @@ class ApplyInternalJobView(RoleRequiredMixin, View):
 
         form = ApplicationCreateForm(request.POST)
         if not form.is_valid():
+            previous_attempts = list(
+                Application.objects.filter(
+                    candidate=candidate,
+                    job=job.internal_detail,
+                ).order_by("attempt_number")
+            )
+            max_attempt = previous_attempts[-1].attempt_number if previous_attempts else 0
             return render(
                 request,
                 "applications/apply_form.html",
-                {"job": job, "internal_detail": job.internal_detail, "candidate": candidate, "form": form},
+                {
+                    "job": job,
+                    "internal_detail": job.internal_detail,
+                    "candidate": candidate,
+                    "form": form,
+                    "previous_attempts": previous_attempts,
+                    "next_attempt_number": max_attempt + 1,
+                },
             )
 
+        max_allowed = int(getattr(settings, "MAX_APPLICATION_ATTEMPTS_PER_JOB", 3))
         with transaction.atomic():
             locked_internal = InternalJob.objects.select_for_update().select_related("job").get(
                 pk=job.internal_detail.job_id
@@ -147,16 +186,67 @@ class ApplyInternalJobView(RoleRequiredMixin, View):
                 )["max_num"]
                 or 0
             )
+            if max_attempt >= max_allowed:
+                messages.warning(
+                    request,
+                    f"You have reached the maximum of {max_allowed} application attempts for this job.",
+                )
+                return redirect("jobs:job_detail", job_id=job.job_id)
+
+            new_attempt = max_attempt + 1
             Application.objects.create(
                 candidate=candidate,
                 job=locked_internal,
-                attempt_number=max_attempt + 1,
+                attempt_number=new_attempt,
                 application_status=Application.ApplicationStatus.APPLIED,
                 cover_letter=form.cleaned_data.get("cover_letter"),
             )
 
-        messages.success(request, f"Application submitted for '{job.title}'.")
+        messages.success(
+            request,
+            f"Application attempt #{new_attempt} submitted for '{job.title}'.",
+        )
         return redirect("applications:candidate_application_list")
+
+
+class WithdrawApplicationView(RoleRequiredMixin, View):
+    """POST-only candidate withdrawal keeping historical application rows intact."""
+
+    allowed_roles = (User.AccountRole.CANDIDATE,)
+    http_method_names = ["post"]
+
+    def post(self, request, application_id, *args, **kwargs):
+        candidate = _get_or_create_candidate(request.user)
+        application = get_object_or_404(
+            Application.objects.select_related("job__job", "candidate"),
+            pk=application_id,
+        )
+        if application.candidate_id != candidate.candidate_id:
+            raise PermissionDenied("You can only withdraw your own job applications.")
+
+        default_next = reverse("applications:candidate_application_list")
+        next_url = request.POST.get("next") or request.META.get("HTTP_REFERER") or default_next
+        if not url_has_allowed_host_and_scheme(
+            next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+        ):
+            next_url = default_next
+
+        with transaction.atomic():
+            locked_app = Application.objects.select_for_update().get(pk=application.application_id)
+            if locked_app.application_status not in Application.WITHDRAWABLE_STATUSES:
+                messages.warning(
+                    request,
+                    f"Cannot withdraw an application currently marked {locked_app.get_application_status_display()}.",
+                )
+                return redirect(next_url)
+            locked_app.application_status = Application.ApplicationStatus.WITHDRAWN
+            locked_app.save(update_fields=["application_status"])
+
+        messages.info(
+            request,
+            f"Withdrew application attempt #{locked_app.attempt_number} for '{application.job.job.title}'.",
+        )
+        return redirect(next_url)
 
 
 class ExternalApplyRedirectView(View):

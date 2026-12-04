@@ -58,9 +58,20 @@
                                 </td>
                                 <td class="small text-muted">{{ app.applied_at|date:"M d, Y H:i" }}</td>
                                 <td class="text-end">
-                                    <a href="{% url 'jobs:job_detail' app.job.job.job_id %}" class="btn btn-outline-primary btn-sm">
-                                        View Job
-                                    </a>
+                                    <div class="d-inline-flex gap-1">
+                                        <a href="{% url 'jobs:job_detail' app.job.job.job_id %}" class="btn btn-outline-primary btn-sm">
+                                            View Job
+                                        </a>
+                                        {% if app.can_withdraw %}
+                                            <form method="post" action="{% url 'applications:withdraw_application' app.application_id %}" class="d-inline">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                                <button type="submit" class="btn btn-outline-danger btn-sm">
+                                                    Withdraw
+                                                </button>
+                                            </form>
+                                        {% endif %}
+                                    </div>
                                 </td>
                             </tr>
                             {% if app.cover_letter %}

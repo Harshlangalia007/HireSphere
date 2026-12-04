@@ -37,9 +37,9 @@ This document defines the incremental, feature-by-feature development plan for *
 | 10 | Unified Job Search & Filtering | `docs/features/10_job_search_and_filtering.md` | 07, 08, 09 | `COMPLETED` |
 | 11 | Saved Jobs (Bookmarks) | `docs/features/11_saved_jobs.md` | 03, 10 | `COMPLETED` |
 | 12 | Job Applications (Internal & External Redirect) | `docs/features/12_job_applications.md` | 03, 07, 10 | `COMPLETED` |
-| 13 | Application Withdrawal & Reapplication | `docs/features/13_application_withdrawal_and_reapplication.md` | 12 | `PLANNED` |
-| 14 | Interview Round Management & Feedback | `docs/features/14_interview_management.md` | 12 | `PLANNED` |
-| 15 | Admin Management Dashboard | `docs/features/15_admin_dashboard.md` | 02–14 | `PLANNED` |
+| 13 | Application Withdrawal & Reapplication | `docs/features/13_application_withdrawal_and_reapplication.md` | 12 | `COMPLETED` |
+| 14 | Interview Round Management & Feedback | `docs/features/14_interview_management.md` | 12 | `AWAITING_APPROVAL` |
+| 15 | Admin Management Dashboard | `docs/features/15_admin_dashboard.md` | 02–14 | `AWAITING_APPROVAL` |
 | 16 | DBMS Reporting, Explicit SQL & Statistics | `docs/features/16_reporting_and_statistics.md` | 15 | `PLANNED` |
 | 17 | End-to-End Testing & Finalization | `docs/features/17_testing_and_finalization.md` | 01–16 | `PLANNED` |
 
@@ -154,7 +154,7 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Expected Deliverables**:
   - Transactional withdrawal and reapplication logic, attempt numbering/history UI, and database-level/application-level active-attempt guards.
 - **Testing Requirements**: Withdraw transitions, reapplication creating a second row without overwriting the first, blocking duplicate active applications.
-- **Status**: `PLANNED`
+- **Status**: `COMPLETED`
 
 ### Feature 14 — Interview Round Management & Feedback
 - **Description**: Allow recruiters to schedule interview rounds for active applications and record feedback; allow candidates to view their scheduled interview rounds and outcomes.
@@ -162,7 +162,7 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Expected Deliverables**:
   - Interview round scheduling forms, recruiter feedback views, candidate interview timeline, mapped to `interview_rounds`.
 - **Testing Requirements**: Round ordering/scheduling validation, feedback updates, candidate visibility restricted to own applications.
-- **Status**: `PLANNED`
+- **Status**: `AWAITING_APPROVAL`
 
 ### Feature 15 — Admin Management Dashboard
 - **Description**: Custom admin views (complementing Django Admin) for managing users and account statuses, approving recruiters, managing companies, role categories, keywords/mappings, external job sources, fetch logs, and expired jobs.
@@ -170,7 +170,7 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Expected Deliverables**:
   - Admin-only dashboard routes, moderation tables, and category/keyword/source management forms.
 - **Testing Requirements**: Admin-only authorization, recruiter approval/rejection actions, keyword mapping CRUD, fetch log inspection.
-- **Status**: `PLANNED`
+- **Status**: `AWAITING_APPROVAL`
 
 ### Feature 16 — DBMS Reporting, Explicit SQL & Statistics
 - **Description**: Implement system statistics dashboards and curate documented MariaDB-compatible explicit SQL queries in `docs/sql/` demonstrating joins, aggregates, subqueries, database views, indexes, and transactions for academic DBMS evaluation.

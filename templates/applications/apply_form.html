@@ -7,12 +7,27 @@
     <div class="col-lg-8">
         <div class="card border-0 shadow-sm mb-4">
             <div class="card-body p-4">
-                <span class="badge text-bg-primary mb-2">Internal Application</span>
-                <h1 class="h3 fw-bold mb-1">Apply for {{ job.title }}</h1>
+                <span class="badge text-bg-primary mb-2">
+                    Internal Application{% if next_attempt_number > 1 %} — Attempt #{{ next_attempt_number }}{% endif %}
+                </span>
+                <h1 class="h3 fw-bold mb-1">
+                    {% if next_attempt_number > 1 %}Reapply{% else %}Apply{% endif %} for {{ job.title }}
+                </h1>
                 <p class="text-muted mb-3">
                     <strong>{{ internal_detail.company.company_name }}</strong>
                     {% if job.location %} &middot; {{ job.location }}{% endif %}
                 </p>
+
+                {% if previous_attempts %}
+                    <div class="alert alert-info small mb-3">
+                        <strong>Previous Attempts:</strong>
+                        {% for past in previous_attempts %}
+                            <span class="badge text-bg-secondary ms-1">
+                                Attempt #{{ past.attempt_number }}: {{ past.get_application_status_display }} ({{ past.applied_at|date:"M d, Y" }})
+                            </span>
+                        {% endfor %}
+                    </div>
+                {% endif %}
 
                 <div class="alert alert-light border small mb-4">
                     <strong>Profile Resume Attached:</strong>

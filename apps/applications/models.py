@@ -53,9 +53,19 @@ class Application(models.Model):
             ),
         ]
 
+    WITHDRAWABLE_STATUSES = (
+        ApplicationStatus.APPLIED,
+        ApplicationStatus.UNDER_REVIEW,
+        ApplicationStatus.SHORTLISTED,
+    )
+
     @property
     def is_active_attempt(self):
         return self.application_status != self.ApplicationStatus.WITHDRAWN
+
+    @property
+    def can_withdraw(self):
+        return self.application_status in self.WITHDRAWABLE_STATUSES
 
     def __str__(self):
         return (

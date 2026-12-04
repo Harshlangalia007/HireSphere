@@ -218,7 +218,7 @@ class JobApplicationsTests(TestCase):
 
         # Job detail now displays Applied status badge
         detail_resp = self.client.get(reverse("jobs:job_detail", args=[self.open_job.job_id]))
-        self.assertContains(detail_resp, "Applied (Applied)")
+        self.assertContains(detail_resp, "Applied #1 (Applied)")
 
         # Closed internal job and external job rejected from internal apply endpoint
         self.client.post(reverse("applications:apply_internal", args=[self.closed_job.job_id]))
@@ -370,3 +370,152 @@ class RecruiterApplicantResumeDownloadTests(TransactionTestCase):
                 content = b"".join(dl_resp.streaming_content)
                 dl_resp.close()
                 self.assertTrue(content.startswith(b"%PDF-1.4"))
+
+
+class ApplicationWithdrawalAndReapplicationTests(TestCase):
+    """Verify Feature 13 withdrawal preservation, multi-attempt reapplication, and attempt caps."""
+
+    def setUp(self):
+        self.company = Company.objects.create(
+            company_name="Reapply Labs",
+            company_status=Company.CompanyStatus.ACTIVE,
+        )
+        self.rec_user = User.objects.create_user(
+            email="rec@reapply.example",
+            password="StrongPass!123",
+            account_role=User.AccountRole.RECRUITER,
+            account_status=User.AccountStatus.ACTIVE,
+        )
+        self.recruiter = Recruiter.objects.create(
+            user=self.rec_user,
+            linkedin_member_id="li-reapply-1",
+            linkedin_status=Recruiter.LinkedInStatus.CONNECTED,
+            approval_status=Recruiter.ApprovalStatus.APPROVED,
+        )
+        RecruiterEmployment.objects.create(
+            recruiter=self.recruiter,
+            company=self.company,
+            employer_name="Reapply Labs",
+            verification_method=RecruiterEmployment.VerificationMethod.MANUAL,
+            verification_status=RecruiterEmployment.VerificationStatus.VERIFIED,
+        )
+        self.cand_user = User.objects.create_user(
+            email="cand1@reapply.example",
+            password="StrongPass!123",
+            account_role=User.AccountRole.CANDIDATE,
+            account_status=User.AccountStatus.ACTIVE,
+        )
+        self.candidate = Candidate.objects.create(
+            user=self.cand_user,
+            full_name="Priya Nair",
+            resume_url="https://example.com/priya.pdf",
+        )
+        self.other_cand_user = User.objects.create_user(
+            email="cand2@reapply.example",
+            password="StrongPass!123",
+            account_role=User.AccountRole.CANDIDATE,
+            account_status=User.AccountStatus.ACTIVE,
+        )
+        Candidate.objects.create(
+            user=self.other_cand_user,
+            full_name="Other Candidate",
+            resume_url="https://example.com/other.pdf",
+        )
+        self.job = Job.objects.create(
+            origin_type=Job.OriginType.INTERNAL,
+            title="Full Stack Django Engineer",
+            description="Build web apps.",
+            job_type=Job.JobType.FULL_TIME,
+            experience_level=Job.ExperienceLevel.MID_LEVEL,
+            status=Job.Status.ACTIVE,
+        )
+        self.internal_job = InternalJob.objects.create(
+            job=self.job, company=self.company, posted_by=self.recruiter
+        )
+
+    def test_withdraw_preserves_attempt_one_and_reapply_creates_attempt_two(self):
+        apply_url = reverse("applications:apply_internal", args=[self.job.job_id])
+        detail_url = reverse("jobs:job_detail", args=[self.job.job_id])
+
+        self.client.force_login(self.cand_user)
+        self.client.post(apply_url, {"cover_letter": "Attempt 1 cover letter"})
+        attempt1 = Application.objects.get(candidate=self.candidate, job=self.internal_job)
+        self.assertEqual(attempt1.attempt_number, 1)
+
+        # Other candidate cannot withdraw attempt1 (403)
+        self.client.force_login(self.other_cand_user)
+        self.assertEqual(
+            self.client.post(
+                reverse("applications:withdraw_application", args=[attempt1.application_id])
+            ).status_code,
+            403,
+        )
+
+        # Owner withdraws attempt1 -> row preserved as WITHDRAWN
+        self.client.force_login(self.cand_user)
+        w_resp = self.client.post(
+            reverse("applications:withdraw_application", args=[attempt1.application_id]),
+            {"next": detail_url},
+            follow=True,
+        )
+        self.assertEqual(w_resp.status_code, 200)
+        attempt1.refresh_from_db()
+        self.assertEqual(attempt1.application_status, Application.ApplicationStatus.WITHDRAWN)
+        self.assertContains(w_resp, "Reapply (Attempt #2)")
+
+        # Reapply creates Attempt #2 without overwriting Attempt #1
+        self.client.post(apply_url, {"cover_letter": "Attempt 2 improved cover letter"})
+        attempts = list(
+            Application.objects.filter(
+                candidate=self.candidate, job=self.internal_job
+            ).order_by("attempt_number")
+        )
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(attempts[0].attempt_number, 1)
+        self.assertEqual(attempts[0].application_status, Application.ApplicationStatus.WITHDRAWN)
+        self.assertEqual(attempts[1].attempt_number, 2)
+        self.assertEqual(attempts[1].application_status, Application.ApplicationStatus.APPLIED)
+
+        # Active duplicate attempt while #2 is active is blocked
+        self.client.post(apply_url, {"cover_letter": "Blocked duplicate"})
+        self.assertEqual(
+            Application.objects.filter(candidate=self.candidate, job=self.internal_job).count(),
+            2,
+        )
+
+    def test_terminal_statuses_block_withdrawal_and_respect_max_attempt_limit(self):
+        self.client.force_login(self.cand_user)
+        apply_url = reverse("applications:apply_internal", args=[self.job.job_id])
+
+        # Withdraw twice and submit attempt 3 (max_attempts = 3)
+        for attempt_num in (1, 2):
+            self.client.post(apply_url, {"cover_letter": f"Try {attempt_num}"})
+            app = Application.objects.get(
+                candidate=self.candidate, job=self.internal_job, attempt_number=attempt_num
+            )
+            self.client.post(
+                reverse("applications:withdraw_application", args=[app.application_id])
+            )
+
+        self.client.post(apply_url, {"cover_letter": "Try 3"})
+        attempt3 = Application.objects.get(
+            candidate=self.candidate, job=self.internal_job, attempt_number=3
+        )
+        # Recruiter rejects attempt 3 -> candidate cannot withdraw or apply for attempt 4
+        attempt3.application_status = Application.ApplicationStatus.REJECTED
+        attempt3.save(update_fields=["application_status"])
+
+        self.client.post(
+            reverse("applications:withdraw_application", args=[attempt3.application_id])
+        )
+        attempt3.refresh_from_db()
+        self.assertEqual(attempt3.application_status, Application.ApplicationStatus.REJECTED)
+
+        # Even if attempt 3 were WITHDRAWN, max attempt limit (3) blocks attempt 4
+        attempt3.application_status = Application.ApplicationStatus.WITHDRAWN
+        attempt3.save(update_fields=["application_status"])
+        self.client.post(apply_url, {"cover_letter": "Try 4"})
+        self.assertEqual(
+            Application.objects.filter(candidate=self.candidate, job=self.internal_job).count(),
+            3,
+        )

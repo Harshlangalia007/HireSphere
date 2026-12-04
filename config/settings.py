@@ -145,3 +145,6 @@ EXTERNAL_EXPIRY_MISSING_FETCHES = 2
 EXTERNAL_TARGET_ACTIVE_JOBS = 10
 EXTERNAL_JOB_SOURCES_SEED_FILE = BASE_DIR / "apps" / "jobs" / "data" / "job_sources_seed.json"
 
+# Application reapplication configuration
+MAX_APPLICATION_ATTEMPTS_PER_JOB = 3
+

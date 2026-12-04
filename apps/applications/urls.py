@@ -9,12 +9,18 @@ from apps.applications.views import (
     RecruiterApplicantResumeDownloadView,
     RecruiterApplicationStatusUpdateView,
     RecruiterJobApplicantsView,
+    WithdrawApplicationView,
 )
 
 app_name = "applications"
 
 urlpatterns = [
     path("apply/<int:job_id>/", ApplyInternalJobView.as_view(), name="apply_internal"),
+    path(
+        "<int:application_id>/withdraw/",
+        WithdrawApplicationView.as_view(),
+        name="withdraw_application",
+    ),
     path(
         "external/<int:job_id>/redirect/",
         ExternalApplyRedirectView.as_view(),

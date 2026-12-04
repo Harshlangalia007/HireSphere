@@ -2,6 +2,7 @@
 
 from datetime import datetime, time
 
+from django.conf import settings
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Count, Max, Q
@@ -93,16 +94,33 @@ class JobDetailView(DetailView):
 
         is_saved = False
         candidate_application = None
+        candidate_attempts_count = 0
+        next_attempt_number = 1
+        candidate_attempt_limit_reached = False
         can_review_applicants = False
         user = self.request.user
         if user.is_authenticated and user.is_candidate:
             candidate = _get_or_create_candidate_profile(user)
             is_saved = SavedJob.objects.filter(candidate=candidate, job=job).exists()
             if hasattr(job, "internal_detail"):
-                candidate_application = (
+                attempts = list(
                     Application.objects.filter(candidate=candidate, job=job.internal_detail)
-                    .exclude(application_status=Application.ApplicationStatus.WITHDRAWN)
-                    .first()
+                    .order_by("-attempt_number")
+                )
+                candidate_application = next(
+                    (
+                        attempt
+                        for attempt in attempts
+                        if attempt.application_status != Application.ApplicationStatus.WITHDRAWN
+                    ),
+                    None,
+                )
+                max_attempt = attempts[0].attempt_number if attempts else 0
+                max_allowed = int(getattr(settings, "MAX_APPLICATION_ATTEMPTS_PER_JOB", 3))
+                candidate_attempts_count = max_attempt
+                next_attempt_number = max_attempt + 1
+                candidate_attempt_limit_reached = (
+                    candidate_application is None and max_attempt >= max_allowed
                 )
         elif user.is_authenticated and user.is_recruiter and hasattr(job, "internal_detail"):
             recruiter = getattr(user, "recruiter_profile", None)
@@ -121,6 +139,9 @@ class JobDetailView(DetailView):
                 ),
                 "is_saved": is_saved,
                 "candidate_application": candidate_application,
+                "candidate_attempts_count": candidate_attempts_count,
+                "next_attempt_number": next_attempt_number,
+                "candidate_attempt_limit_reached": candidate_attempt_limit_reached,
                 "can_view_history": can_view_history,
                 "can_manage_job": can_manage_job,
                 "can_review_applicants": can_review_applicants,
