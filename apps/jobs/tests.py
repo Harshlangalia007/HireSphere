@@ -1,16 +1,28 @@
-"""Automated tests for Feature 07: Internal Job Management & Status History."""
+"""Automated tests for Feature 07 & Feature 08 in `apps.jobs`."""
 
 from datetime import timedelta
 from decimal import Decimal
+from io import StringIO
+from unittest.mock import Mock, patch
 
+import requests
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import Recruiter
 from apps.companies.models import Company, RecruiterEmployment
-from apps.jobs.models import InternalJob, Job, JobStatusHistory
+from apps.jobs.models import (
+    ExternalJob,
+    FetchLog,
+    InternalJob,
+    Job,
+    JobSource,
+    JobStatusHistory,
+)
+from apps.jobs.services.aggregation import sync_job_source
 
 User = get_user_model()
 
@@ -281,3 +293,209 @@ class InternalJobManagementTests(TestCase):
         )
         self.client.force_login(self.rec_user)
         self.assertEqual(self.client.get(edit_url).status_code, 403)
+
+
+def _mock_response(payload, status_code=200):
+    response = Mock()
+    response.status_code = status_code
+    response.json.return_value = payload
+    response.raise_for_status.return_value = None
+    return response
+
+
+class ExternalJobAggregationTests(TestCase):
+    """Verify public ATS adapters, deduplication, 2-fetch expiry, and fetch logs."""
+
+    def setUp(self):
+        self.gh_source = JobSource.objects.create(
+            source_name="Greenhouse: Acme Cloud",
+            source_type=JobSource.SourceType.PUBLIC_API,
+            base_url="https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true",
+            is_enabled=True,
+        )
+        self.lever_source = JobSource.objects.create(
+            source_name="Lever: Beta Labs",
+            source_type=JobSource.SourceType.PUBLIC_API,
+            base_url="https://api.lever.co/v0/postings/betalabs?mode=json",
+            is_enabled=True,
+        )
+        self.ashby_source = JobSource.objects.create(
+            source_name="Ashby: Gamma AI",
+            source_type=JobSource.SourceType.PUBLIC_API,
+            base_url="https://api.ashbyhq.com/posting-api/job-board/gamma",
+            is_enabled=False,
+        )
+
+    @patch("apps.jobs.aggregators.base.requests.get")
+    def test_greenhouse_lever_ashby_adapters_and_partial_success(self, mock_get):
+        mock_get.return_value = _mock_response(
+            {
+                "jobs": [
+                    {
+                        "id": 1001,
+                        "title": "Senior Backend Engineer",
+                        "absolute_url": "https://boards.greenhouse.io/acme/jobs/1001",
+                        "location": {"name": "Remote - India"},
+                        "content": "&lt;p&gt;Build &lt;strong&gt;Django&lt;/strong&gt; APIs.&lt;/p&gt;",
+                        "updated_at": "2026-04-01T10:00:00Z",
+                    },
+                    {
+                        "id": 1002,
+                        "title": "Unsafe Job",
+                        "absolute_url": "javascript:alert(1)",
+                        "location": {"name": "Remote"},
+                        "content": "<p>Invalid URL should fail safely.</p>",
+                    },
+                ]
+            }
+        )
+        gh_summary = sync_job_source(self.gh_source)
+        self.assertEqual(gh_summary.fetch_status, FetchLog.FetchStatus.PARTIAL_SUCCESS)
+        self.assertEqual(gh_summary.jobs_fetched, 2)
+        self.assertEqual(gh_summary.jobs_added, 1)
+        self.assertEqual(len(gh_summary.errors), 1)
+
+        ext_gh = ExternalJob.objects.select_related("job").get(
+            source=self.gh_source, external_reference="1001"
+        )
+        self.assertEqual(ext_gh.job.origin_type, Job.OriginType.EXTERNAL)
+        self.assertEqual(ext_gh.job.job_type, Job.JobType.REMOTE)
+        self.assertEqual(ext_gh.job.experience_level, Job.ExperienceLevel.SENIOR)
+        self.assertEqual(ext_gh.source_company_name, "Acme Cloud")
+        self.assertNotIn("<p>", ext_gh.job.description)
+        self.assertIn("Build Django APIs.", ext_gh.job.description)
+
+        # Lever same job title does NOT merge across sources
+        mock_get.return_value = _mock_response(
+            [
+                {
+                    "id": "lev-1",
+                    "text": "Senior Backend Engineer",
+                    "hostedUrl": "https://jobs.lever.co/betalabs/lev-1",
+                    "createdAt": 1775037600000,
+                    "workplaceType": "remote",
+                    "categories": {"commitment": "Full-time", "location": "Bengaluru"},
+                    "descriptionPlain": "Distributed systems in Python and MariaDB.",
+                }
+            ]
+        )
+        lever_summary = sync_job_source(self.lever_source)
+        self.assertEqual(lever_summary.fetch_status, FetchLog.FetchStatus.SUCCESS)
+        self.assertEqual(lever_summary.jobs_added, 1)
+        self.assertEqual(Job.objects.filter(title="Senior Backend Engineer").count(), 2)
+
+        # Ashby adapter normalizes cleanly
+        mock_get.return_value = _mock_response(
+            {
+                "jobs": [
+                    {
+                        "id": "ash-9",
+                        "title": "Junior QA Engineer",
+                        "location": "Ahmedabad",
+                        "isRemote": False,
+                        "employmentType": "FullTime",
+                        "descriptionPlain": "Automated Playwright and pytest test suites.",
+                        "publishedAt": "2026-04-02T09:30:00Z",
+                        "jobUrl": "https://jobs.ashbyhq.com/gamma/ash-9",
+                    }
+                ]
+            }
+        )
+        ashby_summary = sync_job_source(self.ashby_source)
+        self.assertEqual(ashby_summary.fetch_status, FetchLog.FetchStatus.SUCCESS)
+        ext_ash = ExternalJob.objects.select_related("job").get(
+            source=self.ashby_source, external_reference="ash-9"
+        )
+        self.assertEqual(ext_ash.job.experience_level, Job.ExperienceLevel.JUNIOR)
+        self.assertEqual(ext_ash.source_company_name, "Gamma AI")
+
+    @patch("apps.jobs.aggregators.base.requests.get")
+    def test_deduplication_two_fetch_expiry_and_restoration(self, mock_get):
+        t0 = timezone.now() - timedelta(hours=5)
+
+        job_a = {
+            "id": 201,
+            "title": "Platform Engineer",
+            "absolute_url": "https://boards.greenhouse.io/acme/jobs/201",
+            "location": {"name": "Pune"},
+            "content": "<p>Kubernetes and Terraform.</p>",
+        }
+        job_b = {
+            "id": 202,
+            "title": "Data Analyst Intern",
+            "absolute_url": "https://boards.greenhouse.io/acme/jobs/202",
+            "location": {"name": "Remote"},
+            "content": "<p>SQL and dashboards.</p>",
+        }
+
+        # Fetch 1: A and B appear
+        mock_get.return_value = _mock_response({"jobs": [job_a, job_b]})
+        res1 = sync_job_source(self.gh_source, now=t0)
+        self.assertEqual(res1.jobs_added, 2)
+        ext_b = ExternalJob.objects.select_related("job").get(
+            source=self.gh_source, external_reference="202"
+        )
+        self.assertEqual(ext_b.job.status, Job.Status.ACTIVE)
+
+        # Fetch 2: B missing once -> still ACTIVE
+        mock_get.return_value = _mock_response({"jobs": [job_a]})
+        res2 = sync_job_source(self.gh_source, now=t0 + timedelta(hours=1))
+        self.assertEqual(res2.jobs_updated, 1)
+        self.assertEqual(res2.jobs_expired, 0)
+        ext_b.refresh_from_db()
+        self.assertEqual(ext_b.job.status, Job.Status.ACTIVE)
+
+        # Fetch 3: B missing twice consecutively -> marked EXPIRED and preserved
+        mock_get.return_value = _mock_response({"jobs": [job_a]})
+        res3 = sync_job_source(self.gh_source, now=t0 + timedelta(hours=2))
+        self.assertEqual(res3.jobs_expired, 1)
+        ext_b.job.refresh_from_db()
+        self.assertEqual(ext_b.job.status, Job.Status.EXPIRED)
+        self.assertTrue(
+            JobStatusHistory.objects.filter(
+                job=ext_b.job,
+                old_status=Job.Status.ACTIVE,
+                new_status=Job.Status.EXPIRED,
+            ).exists()
+        )
+
+        # Expired external job remains publicly viewable (200 OK) with expired warning
+        detail_resp = self.client.get(reverse("jobs:job_detail", args=[ext_b.job_id]))
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertContains(detail_resp, "Listing Expired")
+        self.assertContains(detail_resp, "External Listing Expired")
+
+        # Fetch 4: API timeout logs FAILED and leaves job A ACTIVE
+        mock_get.side_effect = requests.Timeout("Connection timed out")
+        res4 = sync_job_source(self.gh_source, now=t0 + timedelta(hours=3))
+        self.assertEqual(res4.fetch_status, FetchLog.FetchStatus.FAILED)
+        self.assertIn("Timeout", res4.fetch_log.error_summary)
+        ext_a = ExternalJob.objects.select_related("job").get(
+            source=self.gh_source, external_reference="201"
+        )
+        self.assertEqual(ext_a.job.status, Job.Status.ACTIVE)
+
+        # Fetch 5: B reappears -> restored EXPIRED -> ACTIVE
+        mock_get.side_effect = None
+        mock_get.return_value = _mock_response({"jobs": [job_a, job_b]})
+        res5 = sync_job_source(self.gh_source, now=t0 + timedelta(hours=4))
+        self.assertEqual(res5.jobs_restored, 1)
+        ext_b.job.refresh_from_db()
+        self.assertEqual(ext_b.job.status, Job.Status.ACTIVE)
+        active_detail = self.client.get(reverse("jobs:job_detail", args=[ext_b.job_id]))
+        self.assertContains(active_detail, "Apply on External Site")
+
+    @patch("apps.jobs.aggregators.base.requests.get")
+    def test_fetch_external_jobs_command_and_dry_run(self, mock_get):
+        mock_get.return_value = _mock_response({"jobs": []})
+        out = StringIO()
+        call_command("fetch_external_jobs", "--dry-run", stdout=out)
+        self.assertEqual(FetchLog.objects.count(), 0)
+        self.assertIn("[DRY RUN]", out.getvalue())
+
+        mock_get.return_value = _mock_response({"jobs": []})
+        out = StringIO()
+        call_command("fetch_external_jobs", stdout=out)
+        # Only 2 enabled sources ran; disabled Ashby source skipped
+        self.assertEqual(FetchLog.objects.count(), 2)
+        self.assertEqual(FetchLog.objects.filter(source=self.ashby_source).count(), 0)

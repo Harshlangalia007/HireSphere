@@ -38,6 +38,7 @@ class JobDetailView(DetailView):
         return Job.objects.select_related(
             "internal_detail__company",
             "internal_detail__posted_by__user",
+            "external_detail__source",
         )
 
     def get_object(self, queryset=None):
@@ -51,8 +52,14 @@ class JobDetailView(DetailView):
             and hasattr(job, "internal_detail")
             and job.internal_detail.posted_by.user_id == user.user_id
         )
+        is_viewable_expired_external = (
+            job.origin_type == Job.OriginType.EXTERNAL
+            and job.status == Job.Status.EXPIRED
+        )
 
-        if job.status != Job.Status.ACTIVE and not (is_admin or is_owner):
+        if job.status != Job.Status.ACTIVE and not (
+            is_admin or is_owner or is_viewable_expired_external
+        ):
             raise Http404("Job not found.")
 
         self.is_owner = is_owner
@@ -74,6 +81,7 @@ class JobDetailView(DetailView):
         context.update(
             {
                 "internal_detail": getattr(job, "internal_detail", None),
+                "external_detail": getattr(job, "external_detail", None),
                 "can_view_history": can_view_history,
                 "can_manage_job": can_manage_job,
                 "status_history": job.status_history.all() if can_view_history else None,

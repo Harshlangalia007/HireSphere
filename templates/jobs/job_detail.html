@@ -8,7 +8,7 @@
         <div class="card border-0 shadow-sm mb-4">
             <div class="card-body p-4">
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-                    <span class="badge text-bg-primary">{{ job.origin_type }}</span>
+                    <span class="badge text-bg-{% if job.origin_type == 'INTERNAL' %}primary{% else %}info{% endif %}">{{ job.origin_type }}</span>
                     <span class="badge text-bg-{% if job.status == 'ACTIVE' %}success{% elif job.status == 'CLOSED' %}secondary{% elif job.status == 'EXPIRED' %}danger{% else %}warning{% endif %}">
                         {{ job.status }}
                     </span>
@@ -27,6 +27,22 @@
                             &middot; {{ job.location }}
                         {% endif %}
                     </p>
+                {% elif external_detail %}
+                    <p class="text-muted mb-3">
+                        {% if external_detail.source_company_name %}
+                            <span class="fw-semibold text-dark">{{ external_detail.source_company_name }}</span> &middot;
+                        {% endif %}
+                        <span>Source: {{ external_detail.source.source_name }}</span>
+                        {% if job.location %}
+                            &middot; {{ job.location }}
+                        {% endif %}
+                    </p>
+                {% endif %}
+
+                {% if external_detail and job.status == 'EXPIRED' %}
+                    <div class="alert alert-warning mb-3" role="alert">
+                        <strong>Listing Expired:</strong> This external job posting is no longer open on the original board and is preserved for historical reference.
+                    </div>
                 {% endif %}
 
                 <div class="row g-3 small text-muted mb-4">
@@ -50,6 +66,11 @@
                     {% if job.posted_at %}
                         <div class="col-sm-6">
                             <strong>Posted:</strong> {{ job.posted_at|date:"M d, Y" }}
+                        </div>
+                    {% endif %}
+                    {% if external_detail and external_detail.last_seen_at %}
+                        <div class="col-sm-6">
+                            <strong>Last Verified:</strong> {{ external_detail.last_seen_at|date:"M d, Y H:i" }}
                         </div>
                     {% endif %}
                 </div>
@@ -100,9 +121,29 @@
             <div class="card-body p-4">
                 <h2 class="h6 text-uppercase text-muted fw-semibold mb-3">Candidate Actions</h2>
                 <div class="d-grid gap-2">
-                    <button type="button" class="btn btn-primary" disabled title="Available in Feature 12">
-                        Apply Now (Coming in Feature 12)
-                    </button>
+                    {% if external_detail %}
+                        {% if job.status == 'ACTIVE' %}
+                            <a
+                                href="{{ external_detail.original_url }}"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="btn btn-primary"
+                            >
+                                Apply on External Site
+                            </a>
+                            <p class="text-muted small mb-1">
+                                Opens original posting on {{ external_detail.source.source_name }} in a new tab.
+                            </p>
+                        {% else %}
+                            <button type="button" class="btn btn-secondary" disabled>
+                                External Listing Expired
+                            </button>
+                        {% endif %}
+                    {% else %}
+                        <button type="button" class="btn btn-primary" disabled title="Available in Feature 12">
+                            Apply Now (Coming in Feature 12)
+                        </button>
+                    {% endif %}
                     <button type="button" class="btn btn-outline-secondary" disabled title="Available in Feature 11">
                         Save Job (Coming in Feature 11)
                     </button>

@@ -32,8 +32,8 @@ This document defines the incremental, feature-by-feature development plan for *
 | 05 | Company Management & Recruiter Associations | `docs/features/05_company_management.md` | 04 | `COMPLETED` |
 | 06 | Recruiter Verification & LinkedIn Integration | `docs/features/06_recruiter_verification.md` | 04, 05 | `COMPLETED` |
 | 07 | Internal Job Management & Status History | `docs/features/07_internal_job_management.md` | 05, 06 | `COMPLETED` |
-| 08 | External Job Aggregation & Fetch Logging | `docs/features/08_external_job_aggregation.md` | 01 | `PLANNED` |
-| 09 | Rule-Based Keyword Classification | `docs/features/09_keyword_classification.md` | 07, 08 | `PLANNED` |
+| 08 | External Job Aggregation & Fetch Logging | `docs/features/08_external_job_aggregation.md` | 01, 07 | `COMPLETED` |
+| 09 | Rule-Based Keyword Classification | `docs/features/09_keyword_classification.md` | 07, 08 | `AWAITING_APPROVAL` |
 | 10 | Unified Job Search & Filtering | `docs/features/10_job_search_and_filtering.md` | 07, 08, 09 | `PLANNED` |
 | 11 | Saved Jobs (Bookmarks) | `docs/features/11_saved_jobs.md` | 03, 10 | `PLANNED` |
 | 12 | Job Applications (Internal & External Redirect) | `docs/features/12_job_applications.md` | 03, 07, 10 | `PLANNED` |
@@ -114,7 +114,7 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Expected Deliverables**:
   - Adapter modules per permitted source, `fetch_external_jobs` management command, multi-fetch expiry verification logic, and `fetch_logs` recording.
 - **Testing Requirements**: Mocked API response parsing, deduplication tests, multi-fetch expiry threshold tests, error logging on API failure.
-- **Status**: `PLANNED`
+- **Status**: `AWAITING_APPROVAL`
 
 ### Feature 09 — Rule-Based Keyword Classification
 - **Description**: Document and implement the rule-based classification engine using `role_categories`, `keywords`, `category_keywords`, `job_keywords`, and `job_categories` with the scoring formula `Score = 5T + 2K + C` and safeguards against generic keyword false positives.
@@ -122,7 +122,7 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Expected Deliverables**:
   - Classification service module, management command for batch/re-classification, and automatic classification hooks on job creation/import.
 - **Testing Requirements**: Scoring formula unit tests (`5T + 2K + C`), generic keyword suppression tests, category ranking verification.
-- **Status**: `PLANNED`
+- **Status**: `AWAITING_APPROVAL`
 
 ### Feature 10 — Unified Job Search & Filtering
 - **Description**: Provide candidates and visitors with a unified search interface covering both internal and external jobs, supporting filtering by category, location, job type, experience level, source type, and clear display of expired status.

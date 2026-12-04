@@ -2,7 +2,7 @@
 
 from django.contrib import admin
 
-from apps.jobs.models import InternalJob, Job, JobStatusHistory
+from apps.jobs.models import ExternalJob, FetchLog, InternalJob, Job, JobSource, JobStatusHistory
 
 
 @admin.register(Job)
@@ -31,3 +31,40 @@ class JobStatusHistoryAdmin(admin.ModelAdmin):
     list_display = ("history_id", "job", "old_status", "new_status", "changed_at", "change_reason")
     list_filter = ("new_status",)
     search_fields = ("job__title", "change_reason")
+
+
+@admin.register(JobSource)
+class JobSourceAdmin(admin.ModelAdmin):
+    list_display = ("source_id", "source_name", "source_type", "is_enabled", "last_fetch_at")
+    list_filter = ("source_type", "is_enabled")
+    search_fields = ("source_name", "base_url")
+
+
+@admin.register(ExternalJob)
+class ExternalJobAdmin(admin.ModelAdmin):
+    list_display = (
+        "job",
+        "source",
+        "external_reference",
+        "source_company_name",
+        "last_seen_at",
+        "fetched_at",
+    )
+    list_filter = ("source",)
+    search_fields = ("job__title", "external_reference", "source_company_name")
+
+
+@admin.register(FetchLog)
+class FetchLogAdmin(admin.ModelAdmin):
+    list_display = (
+        "fetch_log_id",
+        "source",
+        "fetch_status",
+        "jobs_fetched",
+        "jobs_added",
+        "jobs_updated",
+        "started_at",
+        "completed_at",
+    )
+    list_filter = ("fetch_status", "source")
+    search_fields = ("source__source_name", "error_summary")

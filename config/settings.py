@@ -138,3 +138,7 @@ LOGOUT_REDIRECT_URL = "core:home"
 LINKEDIN_CLIENT_ID = os.getenv("LINKEDIN_CLIENT_ID", "").strip()
 LINKEDIN_CLIENT_SECRET = os.getenv("LINKEDIN_CLIENT_SECRET", "").strip()
 LINKEDIN_REDIRECT_URI = os.getenv("LINKEDIN_REDIRECT_URI", "").strip()
+
+# External job aggregation configuration
+EXTERNAL_EXPIRY_MISSING_FETCHES = 2
+
