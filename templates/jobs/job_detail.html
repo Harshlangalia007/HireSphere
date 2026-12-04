@@ -158,9 +158,29 @@
                             Apply Now (Coming in Feature 12)
                         </button>
                     {% endif %}
-                    <button type="button" class="btn btn-outline-secondary" disabled title="Available in Feature 11">
-                        Save Job (Coming in Feature 11)
-                    </button>
+                    {% if user.is_authenticated and user.is_candidate %}
+                        <form method="post" action="{% url 'jobs:toggle_save_job' job.job_id %}" class="d-grid">
+                            {% csrf_token %}
+                            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                            {% if is_saved %}
+                                <button type="submit" class="btn btn-outline-danger">
+                                    Remove from Saved
+                                </button>
+                            {% elif job.status == 'ACTIVE' %}
+                                <button type="submit" class="btn btn-outline-secondary">
+                                    Save Job
+                                </button>
+                            {% else %}
+                                <button type="button" class="btn btn-outline-secondary" disabled>
+                                    Bookmarking Closed (Not Active)
+                                </button>
+                            {% endif %}
+                        </form>
+                    {% elif not user.is_authenticated and job.status == 'ACTIVE' %}
+                        <a href="{% url 'accounts:login' %}?next={{ request.get_full_path|urlencode }}" class="btn btn-outline-secondary">
+                            Login as Candidate to Save
+                        </a>
+                    {% endif %}
                 </div>
             </div>
         </div>

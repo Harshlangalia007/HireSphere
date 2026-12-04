@@ -9,15 +9,25 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.generic import DetailView, FormView, ListView
 
-from apps.accounts.models import Recruiter
+from apps.accounts.models import Candidate, Recruiter, User
+from apps.accounts.permissions import RoleRequiredMixin
 from apps.accounts.verification import get_verified_company
 from apps.jobs.forms import InternalJobForm, JobFilterForm, JobStatusUpdateForm
-from apps.jobs.models import InternalJob, Job, JobStatusHistory
+from apps.jobs.models import InternalJob, Job, JobStatusHistory, SavedJob
 from apps.jobs.permissions import InternalJobOwnerMixin, VerifiedRecruiterMixin
 from apps.jobs.services.classification import classify_job
+
+
+def _get_or_create_candidate_profile(user):
+    candidate, _ = Candidate.objects.get_or_create(
+        user=user,
+        defaults={"full_name": user.email.split("@")[0][:150]},
+    )
+    return candidate
 
 
 def closing_date_to_expires_at(closing_date):
@@ -80,6 +90,12 @@ class JobDetailView(DetailView):
                 and verified_company.company_id == job.internal_detail.company_id
             )
 
+        is_saved = False
+        user = self.request.user
+        if user.is_authenticated and user.is_candidate:
+            candidate = _get_or_create_candidate_profile(user)
+            is_saved = SavedJob.objects.filter(candidate=candidate, job=job).exists()
+
         context.update(
             {
                 "internal_detail": getattr(job, "internal_detail", None),
@@ -87,6 +103,7 @@ class JobDetailView(DetailView):
                 "job_categories": job.job_categories.select_related("category").order_by(
                     "-match_score", "category__category_name"
                 ),
+                "is_saved": is_saved,
                 "can_view_history": can_view_history,
                 "can_manage_job": can_manage_job,
                 "status_history": job.status_history.all() if can_view_history else None,
@@ -422,10 +439,22 @@ class JobSearchView(ListView):
         query_params = self.request.GET.copy()
         query_params.pop("page", None)
 
+        saved_job_ids = set()
+        user = self.request.user
+        if user.is_authenticated and user.is_candidate and context.get("jobs"):
+            candidate = _get_or_create_candidate_profile(user)
+            visible_ids = [j.job_id for j in context["jobs"]]
+            saved_job_ids = set(
+                SavedJob.objects.filter(candidate=candidate, job_id__in=visible_ids).values_list(
+                    "job_id", flat=True
+                )
+            )
+
         context.update(
             {
                 "filter_form": self.get_filter_form(),
                 "filter_querystring": query_params.urlencode(),
+                "saved_job_ids": saved_job_ids,
                 "has_active_filters": any(
                     bool(val.strip())
                     for key, val in query_params.items()
@@ -434,3 +463,64 @@ class JobSearchView(ListView):
             }
         )
         return context
+
+
+class SavedJobListView(RoleRequiredMixin, ListView):
+    """Display saved internal and external bookmarks for the logged-in candidate."""
+
+    allowed_roles = (User.AccountRole.CANDIDATE,)
+    model = SavedJob
+    template_name = "jobs/saved_job_list.html"
+    context_object_name = "saved_jobs"
+    paginate_by = 12
+
+    def get_queryset(self):
+        candidate = _get_or_create_candidate_profile(self.request.user)
+        return (
+            SavedJob.objects.filter(candidate=candidate)
+            .select_related(
+                "job__internal_detail__company",
+                "job__external_detail__source",
+            )
+            .prefetch_related("job__job_categories__category")
+            .order_by("-saved_at")
+        )
+
+
+class ToggleSaveJobView(RoleRequiredMixin, View):
+    """POST-only toggle saving/unsaving a job for the logged-in candidate."""
+
+    allowed_roles = (User.AccountRole.CANDIDATE,)
+    http_method_names = ["post"]
+
+    def post(self, request, job_id, *args, **kwargs):
+        job = get_object_or_404(Job, pk=job_id)
+        candidate = _get_or_create_candidate_profile(request.user)
+
+        default_next = reverse("jobs:job_detail", kwargs={"job_id": job.job_id})
+        next_url = request.POST.get("next") or request.META.get("HTTP_REFERER") or default_next
+        if not url_has_allowed_host_and_scheme(
+            next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+        ):
+            next_url = default_next
+
+        with transaction.atomic():
+            existing = SavedJob.objects.filter(candidate=candidate, job=job).first()
+            if existing is not None:
+                existing.delete()
+                messages.info(request, f"Removed '{job.title}' from your saved jobs.")
+                return redirect(next_url)
+
+            if job.status != Job.Status.ACTIVE:
+                if job.origin_type == Job.OriginType.INTERNAL:
+                    raise Http404("Job not found.")
+                messages.warning(
+                    request,
+                    "Expired external jobs cannot be newly bookmarked.",
+                )
+                return redirect(next_url)
+
+            SavedJob.objects.get_or_create(candidate=candidate, job=job)
+
+        messages.success(request, f"Saved '{job.title}' to your saved jobs.")
+        return redirect(next_url)

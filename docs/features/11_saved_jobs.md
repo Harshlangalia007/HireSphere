@@ -1,9 +1,9 @@
 # Feature 11 — Saved Jobs (Bookmarks)
 
 - **Feature ID**: `11`
-- **Status**: `AWAITING_APPROVAL`
+- **Status**: `COMPLETED`
 - **Spec File**: `docs/features/11_saved_jobs.md`
-- **Dependencies**: Feature 03 (`COMPLETED`), Feature 10 (`AWAITING_APPROVAL`)
+- **Dependencies**: Feature 03 (`COMPLETED`), Feature 10 (`COMPLETED`)
 
 ---
 
@@ -80,12 +80,12 @@ Allow authenticated candidates (`CANDIDATE` role) to bookmark and unbookmark bot
 
 ## 7. Acceptance Criteria
 
-- [ ] `SavedJob` maps cleanly to MariaDB `saved_jobs` (`makemigrations --check --dry-run` passes).
-- [ ] Candidates can save/unbookmark internal and external jobs from `/jobs/` and `/jobs/<job_id>/` without duplicates.
-- [ ] `/jobs/saved/` preserves expired/closed jobs with status badges and lets candidates unbookmark them.
-- [ ] Non-candidates are strictly blocked (`403` / login redirect).
-- [ ] `docs/sql/11_saved_jobs_queries.sql` documents MariaDB queries for candidate bookmarks and expired-saved joins.
-- [ ] All Feature 11 tests pass against MariaDB (`test_hiresphere`).
+- [x] `SavedJob` maps cleanly to MariaDB `saved_jobs` (`makemigrations --check --dry-run` passes).
+- [x] Candidates can save/unbookmark internal and external jobs from `/jobs/` and `/jobs/<job_id>/` without duplicates.
+- [x] `/jobs/saved/` preserves expired/closed jobs with status badges and lets candidates unbookmark them.
+- [x] Non-candidates are strictly blocked (`403` / login redirect).
+- [x] `docs/sql/11_saved_jobs_queries.sql` documents MariaDB queries for candidate bookmarks and expired-saved joins.
+- [x] All Feature 11 tests pass against MariaDB (`test_hiresphere`).
 
 ---
 

@@ -30,6 +30,7 @@ from apps.jobs.models import (
     JobStatusHistory,
     Keyword,
     RoleCategory,
+    SavedJob,
 )
 from apps.jobs.services.aggregation import sync_enabled_sources, sync_job_source
 from apps.jobs.services.classification import classify_job, seed_starter_rules
@@ -1210,3 +1211,157 @@ class UnifiedJobSearchTests(TestCase):
         self.assertTrue(resp.context["is_paginated"])
         self.assertIn("origin_type=EXTERNAL", resp.context["filter_querystring"])
         self.assertGreaterEqual(len(resp.context["jobs"]), 2)
+
+
+class SavedJobsTests(TestCase):
+    """Verify Feature 11 candidate bookmarks, composite PK, retention, and role access."""
+
+    def setUp(self):
+        self.company = Company.objects.create(
+            company_name="Beacon Corp",
+            company_status=Company.CompanyStatus.ACTIVE,
+        )
+        self.rec_user = User.objects.create_user(
+            email="save_rec@beacon.example",
+            password="StrongPass!123",
+            account_role=User.AccountRole.RECRUITER,
+            account_status=User.AccountStatus.ACTIVE,
+        )
+        self.recruiter = Recruiter.objects.create(
+            user=self.rec_user,
+            linkedin_member_id="li-beacon-1",
+            linkedin_status=Recruiter.LinkedInStatus.CONNECTED,
+            approval_status=Recruiter.ApprovalStatus.APPROVED,
+        )
+        self.admin_user = User.objects.create_user(
+            email="save_admin@beacon.example",
+            password="StrongPass!123",
+            account_role=User.AccountRole.ADMIN,
+            account_status=User.AccountStatus.ACTIVE,
+        )
+        self.cand_user = User.objects.create_user(
+            email="save_cand@beacon.example",
+            password="StrongPass!123",
+            account_role=User.AccountRole.CANDIDATE,
+            account_status=User.AccountStatus.ACTIVE,
+        )
+        self.candidate = Candidate.objects.create(user=self.cand_user, full_name="Save Tester")
+        self.source = JobSource.objects.create(
+            source_name="Greenhouse: BeaconExt",
+            source_type=JobSource.SourceType.PUBLIC_API,
+            base_url="https://boards-api.greenhouse.io/v1/boards/beaconext/jobs?content=true",
+            is_enabled=True,
+        )
+
+        self.internal_job = Job.objects.create(
+            origin_type=Job.OriginType.INTERNAL,
+            title="Saved Internal Backend Role",
+            description="Internal role description.",
+            location="Surat",
+            job_type=Job.JobType.FULL_TIME,
+            experience_level=Job.ExperienceLevel.MID_LEVEL,
+            status=Job.Status.ACTIVE,
+        )
+        InternalJob.objects.create(
+            job=self.internal_job, company=self.company, posted_by=self.recruiter
+        )
+
+        self.external_job = Job.objects.create(
+            origin_type=Job.OriginType.EXTERNAL,
+            title="Saved External Cloud Role",
+            description="External role description.",
+            location="Remote",
+            job_type=Job.JobType.REMOTE,
+            experience_level=Job.ExperienceLevel.SENIOR,
+            status=Job.Status.ACTIVE,
+        )
+        ExternalJob.objects.create(
+            job=self.external_job,
+            source=self.source,
+            external_reference="b-101",
+            original_url="https://boards.greenhouse.io/beaconext/jobs/101",
+            source_company_name="BeaconExt",
+        )
+
+    def test_role_based_access_for_saved_jobs(self):
+        saved_url = reverse("jobs:saved_job_list")
+        toggle_url = reverse("jobs:toggle_save_job", args=[self.internal_job.job_id])
+
+        # Anonymous redirected to login
+        self.assertEqual(self.client.get(saved_url).status_code, 302)
+        self.assertEqual(self.client.post(toggle_url).status_code, 302)
+
+        # Recruiter and Admin receive 403 Forbidden
+        for user in (self.rec_user, self.admin_user):
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(saved_url).status_code, 403)
+            self.assertEqual(self.client.post(toggle_url).status_code, 403)
+
+    def test_candidate_save_unsave_duplicate_prevention_and_expired_retention(self):
+        self.client.force_login(self.cand_user)
+
+        # Save both internal and external active jobs
+        for job in (self.internal_job, self.external_job):
+            resp = self.client.post(
+                reverse("jobs:toggle_save_job", args=[job.job_id]),
+                {"next": reverse("jobs:job_detail", args=[job.job_id])},
+                follow=True,
+            )
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, "Remove from Saved")
+
+        self.assertEqual(SavedJob.objects.filter(candidate=self.candidate).count(), 2)
+
+        # ORM duplicate insert prevented cleanly via get_or_create
+        SavedJob.objects.get_or_create(candidate=self.candidate, job=self.internal_job)
+        self.assertEqual(SavedJob.objects.filter(candidate=self.candidate).count(), 2)
+
+        # Saved Jobs dashboard shows both
+        dash = self.client.get(reverse("jobs:saved_job_list"))
+        self.assertContains(dash, "Saved Internal Backend Role")
+        self.assertContains(dash, "Saved External Cloud Role")
+
+        # Expire external job and close internal job -> saved records stay preserved & visible
+        self.external_job.status = Job.Status.EXPIRED
+        self.external_job.save(update_fields=["status"])
+        self.internal_job.status = Job.Status.CLOSED
+        self.internal_job.save(update_fields=["status"])
+
+        dash_after = self.client.get(reverse("jobs:saved_job_list"))
+        self.assertEqual(dash_after.status_code, 200)
+        self.assertContains(dash_after, "Saved External Cloud Role")
+        self.assertContains(dash_after, "EXPIRED")
+        self.assertContains(dash_after, "Saved Internal Backend Role")
+        self.assertContains(dash_after, "CLOSED")
+
+        # Candidate can unsave an expired bookmark anytime
+        self.client.post(
+            reverse("jobs:toggle_save_job", args=[self.external_job.job_id]),
+            {"next": reverse("jobs:saved_job_list")},
+        )
+        self.assertFalse(
+            SavedJob.objects.filter(candidate=self.candidate, job=self.external_job).exists()
+        )
+        self.assertTrue(
+            SavedJob.objects.filter(candidate=self.candidate, job=self.internal_job).exists()
+        )
+
+        # Newly bookmarking a CLOSED internal job is rejected (404) and expired external cannot be re-saved
+        closed_new = Job.objects.create(
+            origin_type=Job.OriginType.INTERNAL,
+            title="Never Active Internal",
+            description="Closed.",
+            job_type=Job.JobType.FULL_TIME,
+            experience_level=Job.ExperienceLevel.MID_LEVEL,
+            status=Job.Status.CLOSED,
+        )
+        InternalJob.objects.create(job=closed_new, company=self.company, posted_by=self.recruiter)
+        self.assertEqual(
+            self.client.post(reverse("jobs:toggle_save_job", args=[closed_new.job_id])).status_code,
+            404,
+        )
+
+        self.client.post(reverse("jobs:toggle_save_job", args=[self.external_job.job_id]))
+        self.assertFalse(
+            SavedJob.objects.filter(candidate=self.candidate, job=self.external_job).exists()
+        )

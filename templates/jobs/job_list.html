@@ -114,9 +114,22 @@
                                         <span class="badge rounded-pill text-bg-dark">{{ jc.category.category_name }}</span>
                                     {% endfor %}
                                 </div>
-                                <a href="{% url 'jobs:job_detail' job.job_id %}" class="btn btn-outline-primary btn-sm">
-                                    View Details
-                                </a>
+                                <div class="d-flex gap-2 align-items-center">
+                                    {% if user.is_authenticated and user.is_candidate %}
+                                        <form method="post" action="{% url 'jobs:toggle_save_job' job.job_id %}" class="d-inline">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                            {% if job.job_id in saved_job_ids %}
+                                                <button type="submit" class="btn btn-outline-danger btn-sm">Saved</button>
+                                            {% elif job.status == 'ACTIVE' %}
+                                                <button type="submit" class="btn btn-outline-secondary btn-sm">Save</button>
+                                            {% endif %}
+                                        </form>
+                                    {% endif %}
+                                    <a href="{% url 'jobs:job_detail' job.job_id %}" class="btn btn-outline-primary btn-sm">
+                                        View Details
+                                    </a>
+                                </div>
                             </div>
                         </div>
                     </div>

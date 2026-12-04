@@ -38,6 +38,9 @@
                     </li>
                     {% if user.is_candidate %}
                         <li class="nav-item">
+                            <a class="nav-link" href="{% url 'jobs:saved_job_list' %}">Saved Jobs</a>
+                        </li>
+                        <li class="nav-item">
                             <a class="nav-link" href="{% url 'accounts:candidate_profile' %}">My Profile</a>
                         </li>
                     {% endif %}

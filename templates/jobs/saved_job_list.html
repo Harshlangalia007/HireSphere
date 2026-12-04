@@ -1,0 +1,124 @@
+{% extends "base/base.html" %}
+
+{% block title %}Saved Jobs — HireSphere{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+    <div>
+        <h1 class="h3 fw-bold mb-1">Saved Jobs</h1>
+        <p class="text-muted mb-0">
+            Track bookmarked internal and external openings. Expired postings remain preserved here for reference.
+        </p>
+    </div>
+    <a href="{% url 'jobs:job_list' %}" class="btn btn-outline-primary btn-sm">Browse More Jobs</a>
+</div>
+
+{% if saved_jobs %}
+    <div class="d-flex flex-column gap-3">
+        {% for item in saved_jobs %}
+            {% with job=item.job %}
+                <div class="card border-0 shadow-sm">
+                    <div class="card-body p-4">
+                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <span class="badge text-bg-{% if job.origin_type == 'INTERNAL' %}primary{% else %}info{% endif %}">
+                                    {{ job.origin_type }}
+                                </span>
+                                <span class="badge text-bg-{% if job.status == 'ACTIVE' %}success{% elif job.status == 'EXPIRED' %}danger{% elif job.status == 'CLOSED' %}secondary{% else %}warning{% endif %}">
+                                    {{ job.status }}
+                                </span>
+                                <span class="badge text-bg-light border">{{ job.get_job_type_display }}</span>
+                                <span class="badge text-bg-light border">{{ job.get_experience_level_display }}</span>
+                            </div>
+                            <span class="small text-muted">Saved {{ item.saved_at|date:"M d, Y H:i" }}</span>
+                        </div>
+
+                        <h2 class="h5 fw-bold mb-1">
+                            {% if job.status == 'ACTIVE' or job.origin_type == 'EXTERNAL' and job.status == 'EXPIRED' %}
+                                <a href="{% url 'jobs:job_detail' job.job_id %}" class="text-decoration-none text-dark">
+                                    {{ job.title }}
+                                </a>
+                            {% else %}
+                                {{ job.title }}
+                            {% endif %}
+                        </h2>
+
+                        <p class="small text-muted mb-2">
+                            {% if job.origin_type == 'INTERNAL' and job.internal_detail %}
+                                <strong>{{ job.internal_detail.company.company_name }}</strong>
+                            {% elif job.origin_type == 'EXTERNAL' and job.external_detail %}
+                                <strong>{{ job.external_detail.source_company_name|default:job.external_detail.source.source_name }}</strong>
+                            {% endif %}
+                            {% if job.location %}
+                                &middot; {{ job.location }}
+                            {% endif %}
+                        </p>
+
+                        {% if job.status != 'ACTIVE' %}
+                            <div class="alert alert-warning py-2 px-3 small mb-3">
+                                This posting is currently marked <strong>{{ job.status }}</strong> and has been preserved in your saved list for historical reference.
+                            </div>
+                        {% endif %}
+
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <div class="d-flex flex-wrap gap-1">
+                                {% for jc in job.job_categories.all|slice:":3" %}
+                                    <span class="badge rounded-pill text-bg-dark">{{ jc.category.category_name }}</span>
+                                {% endfor %}
+                            </div>
+                            <div class="d-flex gap-2">
+                                {% if job.status == 'ACTIVE' or job.origin_type == 'EXTERNAL' and job.status == 'EXPIRED' %}
+                                    <a href="{% url 'jobs:job_detail' job.job_id %}" class="btn btn-outline-primary btn-sm">
+                                        View Job
+                                    </a>
+                                {% endif %}
+                                <form method="post" action="{% url 'jobs:toggle_save_job' job.job_id %}">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm">
+                                        Remove Bookmark
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            {% endwith %}
+        {% endfor %}
+    </div>
+
+    {% if is_paginated %}
+        <nav aria-label="Saved jobs pagination" class="mt-4">
+            <ul class="pagination justify-content-center">
+                {% if page_obj.has_previous %}
+                    <li class="page-item">
+                        <a class="page-link" href="?page={{ page_obj.previous_page_number }}">Previous</a>
+                    </li>
+                {% else %}
+                    <li class="page-item disabled"><span class="page-link">Previous</span></li>
+                {% endif %}
+                <li class="page-item disabled">
+                    <span class="page-link">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+                </li>
+                {% if page_obj.has_next %}
+                    <li class="page-item">
+                        <a class="page-link" href="?page={{ page_obj.next_page_number }}">Next</a>
+                    </li>
+                {% else %}
+                    <li class="page-item disabled"><span class="page-link">Next</span></li>
+                {% endif %}
+            </ul>
+        </nav>
+    {% endif %}
+{% else %}
+    <div class="card border-0 shadow-sm">
+        <div class="card-body p-5 text-center">
+            <h2 class="h5 fw-semibold mb-2">No saved jobs yet</h2>
+            <p class="text-muted mb-3">
+                Bookmark internal or external jobs while browsing so you can revisit them anytime.
+            </p>
+            <a href="{% url 'jobs:job_list' %}" class="btn btn-primary btn-sm">Browse Jobs</a>
+        </div>
+    </div>
+{% endif %}
+{% endblock %}

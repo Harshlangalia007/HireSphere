@@ -35,7 +35,7 @@ This document defines the incremental, feature-by-feature development plan for *
 | 08 | External Job Aggregation & Fetch Logging | `docs/features/08_external_job_aggregation.md` | 01, 07 | `COMPLETED` |
 | 09 | Rule-Based Keyword Classification | `docs/features/09_keyword_classification.md` | 07, 08 | `COMPLETED` |
 | 10 | Unified Job Search & Filtering | `docs/features/10_job_search_and_filtering.md` | 07, 08, 09 | `COMPLETED` |
-| 11 | Saved Jobs (Bookmarks) | `docs/features/11_saved_jobs.md` | 03, 10 | `AWAITING_APPROVAL` |
+| 11 | Saved Jobs (Bookmarks) | `docs/features/11_saved_jobs.md` | 03, 10 | `COMPLETED` |
 | 12 | Job Applications (Internal & External Redirect) | `docs/features/12_job_applications.md` | 03, 07, 10 | `AWAITING_APPROVAL` |
 | 13 | Application Withdrawal & Reapplication | `docs/features/13_application_withdrawal_and_reapplication.md` | 12 | `PLANNED` |
 | 14 | Interview Round Management & Feedback | `docs/features/14_interview_management.md` | 12 | `PLANNED` |
@@ -138,7 +138,7 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Expected Deliverables**:
   - Bookmark toggle endpoints/views, "Saved Jobs" dashboard page, mapped to `saved_jobs`.
 - **Testing Requirements**: Duplicate bookmark prevention, unbookmarking, expired saved job retention test, candidate-only access.
-- **Status**: `AWAITING_APPROVAL`
+- **Status**: `COMPLETED`
 
 ### Feature 12 — Job Applications (Internal & External Redirect)
 - **Description**: Allow candidates to apply directly to active internal jobs (and redirect cleanly to original external URLs for external jobs). Enable recruiters to view applicants for their company's jobs and update application statuses.

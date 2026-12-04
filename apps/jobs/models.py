@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
-from apps.accounts.models import Recruiter
+from apps.accounts.models import Candidate, Recruiter
 from apps.companies.models import Company
 
 
@@ -376,3 +376,32 @@ class JobCategory(models.Model):
 
     def __str__(self):
         return f"Job #{self.job_id} -> {self.category.category_name} ({self.match_score})"
+
+
+class SavedJob(models.Model):
+    """Candidate bookmark mapping `(candidate_id, job_id)` to MariaDB `saved_jobs`."""
+
+    pk = models.CompositePrimaryKey("candidate", "job")
+    candidate = models.ForeignKey(
+        Candidate,
+        on_delete=models.CASCADE,
+        db_column="candidate_id",
+        related_name="saved_jobs",
+    )
+    job = models.ForeignKey(
+        Job,
+        on_delete=models.CASCADE,
+        db_column="job_id",
+        related_name="saved_by",
+    )
+    saved_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        managed = False
+        db_table = "saved_jobs"
+        verbose_name = "Saved Job"
+        verbose_name_plural = "Saved Jobs"
+        ordering = ("-saved_at",)
+
+    def __str__(self):
+        return f"Candidate #{self.candidate_id} saved Job #{self.job_id}"
