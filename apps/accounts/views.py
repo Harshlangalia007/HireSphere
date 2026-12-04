@@ -603,6 +603,11 @@ class AdminEmploymentReviewView(RoleRequiredMixin, View):
                 employment.save(
                     update_fields=["verification_status", "checked_at", "verified_at"]
                 )
+                # Enforce single active verified company per recruiter
+                RecruiterEmployment.objects.filter(
+                    recruiter=employment.recruiter,
+                    verification_status=RecruiterEmployment.VerificationStatus.VERIFIED,
+                ).exclude(pk=employment.pk).delete()
                 recalculate_recruiter_approval_status(employment.recruiter)
                 messages.success(
                     request,

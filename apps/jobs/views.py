@@ -1,0 +1,332 @@
+"""Views for internal job management, status lifecycle, and job details."""
+
+from datetime import datetime, time
+
+from django.contrib import messages
+from django.db import transaction
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
+from django.utils import timezone
+from django.views import View
+from django.views.generic import DetailView, FormView, ListView
+
+from apps.accounts.models import Recruiter
+from apps.accounts.verification import get_verified_company
+from apps.jobs.forms import InternalJobForm, JobStatusUpdateForm
+from apps.jobs.models import InternalJob, Job, JobStatusHistory
+from apps.jobs.permissions import InternalJobOwnerMixin, VerifiedRecruiterMixin
+
+
+def closing_date_to_expires_at(closing_date):
+    """Convert an optional closing date to 23:59:59 local aware datetime."""
+    if closing_date is None:
+        return None
+    naive_dt = datetime.combine(closing_date, time(23, 59, 59))
+    return timezone.make_aware(naive_dt, timezone.get_current_timezone())
+
+
+class JobDetailView(DetailView):
+    """Display job details (public for ACTIVE jobs; visible to owner/ADMIN otherwise)."""
+
+    model = Job
+    pk_url_kwarg = "job_id"
+    template_name = "jobs/job_detail.html"
+    context_object_name = "job"
+
+    def get_queryset(self):
+        return Job.objects.select_related(
+            "internal_detail__company",
+            "internal_detail__posted_by__user",
+        )
+
+    def get_object(self, queryset=None):
+        job = super().get_object(queryset=queryset)
+        user = self.request.user
+        is_admin = user.is_authenticated and user.is_admin
+        is_owner = (
+            user.is_authenticated
+            and user.is_recruiter
+            and job.origin_type == Job.OriginType.INTERNAL
+            and hasattr(job, "internal_detail")
+            and job.internal_detail.posted_by.user_id == user.user_id
+        )
+
+        if job.status != Job.Status.ACTIVE and not (is_admin or is_owner):
+            raise Http404("Job not found.")
+
+        self.is_owner = is_owner
+        self.is_admin = is_admin
+        return job
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        job = self.object
+        can_view_history = bool(getattr(self, "is_owner", False) or getattr(self, "is_admin", False))
+        can_manage_job = False
+        if getattr(self, "is_owner", False) and hasattr(job, "internal_detail"):
+            verified_company = get_verified_company(job.internal_detail.posted_by)
+            can_manage_job = (
+                verified_company is not None
+                and verified_company.company_id == job.internal_detail.company_id
+            )
+
+        context.update(
+            {
+                "internal_detail": getattr(job, "internal_detail", None),
+                "can_view_history": can_view_history,
+                "can_manage_job": can_manage_job,
+                "status_history": job.status_history.all() if can_view_history else None,
+            }
+        )
+        return context
+
+
+class RecruiterJobListView(VerifiedRecruiterMixin, ListView):
+    """List internal jobs posted by the logged-in verified recruiter."""
+
+    model = InternalJob
+    template_name = "jobs/recruiter_job_list.html"
+    context_object_name = "internal_jobs"
+    paginate_by = 15
+
+    def get_queryset(self):
+        recruiter = get_object_or_404(Recruiter, user=self.request.user)
+        self.recruiter = recruiter
+        self.verified_company = get_verified_company(recruiter)
+
+        qs = InternalJob.objects.filter(posted_by=recruiter).select_related(
+            "job", "company"
+        )
+        status_filter = (self.request.GET.get("status") or "ALL").strip().upper()
+        if status_filter in Job.Status.values:
+            qs = qs.filter(job__status=status_filter)
+        self.status_filter = status_filter
+        return qs.order_by("-job__created_at")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(
+            {
+                "verified_company": self.verified_company,
+                "status_filter": self.status_filter,
+            }
+        )
+        return context
+
+
+class InternalJobCreateView(VerifiedRecruiterMixin, FormView):
+    """Create an internal job locked to the recruiter's single verified company."""
+
+    template_name = "jobs/internal_job_form.html"
+    form_class = InternalJobForm
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and request.user.is_recruiter:
+            self.recruiter = Recruiter.objects.filter(user=request.user).first()
+            self.verified_company = (
+                get_verified_company(self.recruiter) if self.recruiter else None
+            )
+        else:
+            self.recruiter = None
+            self.verified_company = None
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["is_create"] = True
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(
+            {
+                "is_create": True,
+                "locked_company": self.verified_company,
+            }
+        )
+        return context
+
+    def form_valid(self, form):
+        data = form.cleaned_data
+        closing_date = data.get("closing_date")
+
+        with transaction.atomic():
+            job = Job.objects.create(
+                title=data["title"],
+                description=data["description"],
+                location=data.get("location"),
+                job_type=data["job_type"],
+                experience_level=data["experience_level"],
+                origin_type=Job.OriginType.INTERNAL,
+                status=Job.Status.ACTIVE,
+                posted_at=timezone.now(),
+                expires_at=closing_date_to_expires_at(closing_date),
+            )
+            InternalJob.objects.create(
+                job=job,
+                company=self.verified_company,
+                posted_by=self.recruiter,
+                closing_date=closing_date,
+                salary_min=data.get("salary_min"),
+                salary_max=data.get("salary_max"),
+            )
+            JobStatusHistory.objects.create(
+                job=job,
+                old_status=None,
+                new_status=Job.Status.ACTIVE,
+                change_reason="Initial internal job posting",
+            )
+
+        messages.success(
+            self.request,
+            f"Job '{job.title}' published for {self.verified_company.company_name}.",
+        )
+        return redirect("jobs:job_detail", job_id=job.job_id)
+
+
+class InternalJobUpdateView(InternalJobOwnerMixin, FormView):
+    """Edit an existing internal job owned by the logged-in verified recruiter."""
+
+    template_name = "jobs/internal_job_form.html"
+    form_class = InternalJobForm
+
+    def get_object(self):
+        if not hasattr(self, "_job_object"):
+            self._job_object = get_object_or_404(
+                Job.objects.select_related("internal_detail__company", "internal_detail__posted_by"),
+                pk=self.kwargs["job_id"],
+            )
+        return self._job_object
+
+    def get_initial(self):
+        job = self.get_object()
+        internal = job.internal_detail
+        return {
+            "title": job.title,
+            "job_type": job.job_type,
+            "experience_level": job.experience_level,
+            "location": job.location,
+            "salary_min": internal.salary_min,
+            "salary_max": internal.salary_max,
+            "closing_date": internal.closing_date,
+            "description": job.description,
+        }
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs["is_create"] = False
+        kwargs["original_closing_date"] = self.get_object().internal_detail.closing_date
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        job = self.get_object()
+        context.update(
+            {
+                "is_create": False,
+                "job": job,
+                "locked_company": job.internal_detail.company,
+            }
+        )
+        return context
+
+    def form_valid(self, form):
+        job = self.get_object()
+        internal = job.internal_detail
+        data = form.cleaned_data
+        closing_date = data.get("closing_date")
+
+        with transaction.atomic():
+            job.title = data["title"]
+            job.description = data["description"]
+            job.location = data.get("location")
+            job.job_type = data["job_type"]
+            job.experience_level = data["experience_level"]
+            job.expires_at = closing_date_to_expires_at(closing_date)
+            job.save(
+                update_fields=[
+                    "title",
+                    "description",
+                    "location",
+                    "job_type",
+                    "experience_level",
+                    "expires_at",
+                    "updated_at",
+                ]
+            )
+
+            internal.closing_date = closing_date
+            internal.salary_min = data.get("salary_min")
+            internal.salary_max = data.get("salary_max")
+            internal.save(update_fields=["closing_date", "salary_min", "salary_max"])
+
+        messages.success(self.request, f"Updated job '{job.title}'.")
+        return redirect("jobs:job_detail", job_id=job.job_id)
+
+
+class InternalJobStatusUpdateView(InternalJobOwnerMixin, View):
+    """POST-only endpoint transitioning job status and recording job_status_history."""
+
+    http_method_names = ["post"]
+
+    def get_object(self):
+        if not hasattr(self, "_job_object"):
+            self._job_object = get_object_or_404(
+                Job.objects.select_related("internal_detail__company", "internal_detail__posted_by"),
+                pk=self.kwargs["job_id"],
+            )
+        return self._job_object
+
+    def post(self, request, job_id, *args, **kwargs):
+        job = self.get_object()
+        form = JobStatusUpdateForm(request.POST)
+        next_url = request.POST.get("next") or reverse(
+            "jobs:job_detail", kwargs={"job_id": job.job_id}
+        )
+        if not next_url.startswith("/"):
+            next_url = reverse("jobs:job_detail", kwargs={"job_id": job.job_id})
+
+        if not form.is_valid():
+            messages.error(request, "Invalid job status transition requested.")
+            return redirect(next_url)
+
+        new_status = form.cleaned_data["new_status"]
+        change_reason = form.cleaned_data.get("change_reason")
+
+        if job.status == new_status:
+            messages.info(request, f"Job status is already {new_status}.")
+            return redirect(next_url)
+
+        if (
+            new_status == Job.Status.ACTIVE
+            and job.internal_detail.closing_date is not None
+            and job.internal_detail.closing_date < timezone.localdate()
+        ):
+            messages.warning(
+                request,
+                "Cannot reopen a job whose closing date is in the past. Please update the closing date first.",
+            )
+            return redirect(next_url)
+
+        with transaction.atomic():
+            locked_job = Job.objects.select_for_update().get(pk=job.job_id)
+            old_status = locked_job.status
+            if old_status == new_status:
+                messages.info(request, f"Job status is already {new_status}.")
+                return redirect(next_url)
+
+            locked_job.status = new_status
+            locked_job.save(update_fields=["status", "updated_at"])
+            JobStatusHistory.objects.create(
+                job=locked_job,
+                old_status=old_status,
+                new_status=new_status,
+                change_reason=change_reason or f"Status changed to {new_status}",
+            )
+
+        messages.success(
+            request,
+            f"Job status updated from {old_status} to {new_status}.",
+        )
+        return redirect(next_url)

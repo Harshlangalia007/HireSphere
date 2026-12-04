@@ -45,6 +45,9 @@
                         <li class="nav-item">
                             <a class="nav-link" href="{% url 'accounts:recruiter_dashboard' %}">Recruiter Dashboard</a>
                         </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'jobs:recruiter_job_list' %}">Manage Jobs</a>
+                        </li>
                     {% endif %}
                     {% if user.is_admin %}
                         <li class="nav-item">

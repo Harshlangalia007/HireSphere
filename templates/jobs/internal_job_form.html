@@ -1,0 +1,121 @@
+{% extends "base/base.html" %}
+
+{% block title %}{% if is_create %}Post Internal Job{% else %}Edit Job — {{ job.title }}{% endif %} — HireSphere{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body p-4">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                        <h1 class="h4 fw-bold mb-1">
+                            {% if is_create %}Post New Internal Job{% else %}Edit Internal Job{% endif %}
+                        </h1>
+                        <p class="text-muted small mb-0">
+                            Company is locked to your verified organization.
+                        </p>
+                    </div>
+                    <a href="{% url 'jobs:recruiter_job_list' %}" class="btn btn-outline-secondary btn-sm">
+                        Back to My Jobs
+                    </a>
+                </div>
+
+                <div class="alert alert-light border d-flex justify-content-between align-items-center mb-4">
+                    <div>
+                        <span class="small text-muted d-block">Locked Posting Company</span>
+                        <strong>{{ locked_company.company_name }}</strong>
+                    </div>
+                    <span class="badge text-bg-success">VERIFIED</span>
+                </div>
+
+                {% if form.non_field_errors %}
+                    <div class="alert alert-danger" role="alert">
+                        {% for error in form.non_field_errors %}
+                            <div>{{ error }}</div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+
+                <form method="post" novalidate>
+                    {% csrf_token %}
+
+                    <div class="mb-3">
+                        <label for="{{ form.title.id_for_label }}" class="form-label">{{ form.title.label }}</label>
+                        {{ form.title }}
+                        {% if form.title.errors %}
+                            <div class="text-danger small mt-1">{{ form.title.errors.0 }}</div>
+                        {% endif %}
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label for="{{ form.job_type.id_for_label }}" class="form-label">{{ form.job_type.label }}</label>
+                            {{ form.job_type }}
+                            {% if form.job_type.errors %}
+                                <div class="text-danger small mt-1">{{ form.job_type.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+                        <div class="col-md-6">
+                            <label for="{{ form.experience_level.id_for_label }}" class="form-label">{{ form.experience_level.label }}</label>
+                            {{ form.experience_level }}
+                            {% if form.experience_level.errors %}
+                                <div class="text-danger small mt-1">{{ form.experience_level.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label for="{{ form.location.id_for_label }}" class="form-label">{{ form.location.label }}</label>
+                            {{ form.location }}
+                            {% if form.location.errors %}
+                                <div class="text-danger small mt-1">{{ form.location.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+                        <div class="col-md-6">
+                            <label for="{{ form.closing_date.id_for_label }}" class="form-label">{{ form.closing_date.label }}</label>
+                            {{ form.closing_date }}
+                            {% if form.closing_date.errors %}
+                                <div class="text-danger small mt-1">{{ form.closing_date.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label for="{{ form.salary_min.id_for_label }}" class="form-label">{{ form.salary_min.label }}</label>
+                            {{ form.salary_min }}
+                            {% if form.salary_min.errors %}
+                                <div class="text-danger small mt-1">{{ form.salary_min.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+                        <div class="col-md-6">
+                            <label for="{{ form.salary_max.id_for_label }}" class="form-label">{{ form.salary_max.label }}</label>
+                            {{ form.salary_max }}
+                            {% if form.salary_max.errors %}
+                                <div class="text-danger small mt-1">{{ form.salary_max.errors.0 }}</div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <label for="{{ form.description.id_for_label }}" class="form-label">{{ form.description.label }}</label>
+                        {{ form.description }}
+                        {% if form.description.errors %}
+                            <div class="text-danger small mt-1">{{ form.description.errors.0 }}</div>
+                        {% endif %}
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button type="submit" class="btn btn-primary">
+                            {% if is_create %}Publish Job{% else %}Save Changes{% endif %}
+                        </button>
+                        <a href="{% url 'jobs:recruiter_job_list' %}" class="btn btn-outline-secondary">Cancel</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

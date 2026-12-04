@@ -1,0 +1,105 @@
+{% extends "base/base.html" %}
+
+{% block title %}Manage My Jobs — HireSphere{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3 mb-4">
+    <div>
+        <h1 class="h3 fw-bold mb-1">Manage Internal Jobs</h1>
+        <p class="text-muted mb-0">
+            Verified Company: <strong>{{ verified_company.company_name }}</strong>
+        </p>
+    </div>
+    <a href="{% url 'jobs:internal_job_create' %}" class="btn btn-primary">Post New Job</a>
+</div>
+
+<ul class="nav nav-pills mb-4">
+    <li class="nav-item">
+        <a class="nav-link {% if status_filter == 'ALL' %}active{% endif %}" href="?status=ALL">All</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if status_filter == 'ACTIVE' %}active{% endif %}" href="?status=ACTIVE">Active</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if status_filter == 'CLOSED' %}active{% endif %}" href="?status=CLOSED">Closed</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if status_filter == 'INACTIVE' %}active{% endif %}" href="?status=INACTIVE">Inactive</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if status_filter == 'EXPIRED' %}active{% endif %}" href="?status=EXPIRED">Expired</a>
+    </li>
+</ul>
+
+<div class="card border-0 shadow-sm">
+    <div class="card-body p-0">
+        {% if internal_jobs %}
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Title</th>
+                            <th>Company</th>
+                            <th>Type</th>
+                            <th>Closing Date</th>
+                            <th>Status</th>
+                            <th class="text-end">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in internal_jobs %}
+                            <tr>
+                                <td class="fw-semibold">
+                                    <a href="{% url 'jobs:job_detail' item.job.job_id %}">
+                                        {{ item.job.title }}
+                                    </a>
+                                </td>
+                                <td>{{ item.company.company_name }}</td>
+                                <td><span class="badge text-bg-light border">{{ item.job.get_job_type_display }}</span></td>
+                                <td class="small text-muted">{{ item.closing_date|default:"—" }}</td>
+                                <td>
+                                    <span class="badge text-bg-{% if item.job.status == 'ACTIVE' %}success{% elif item.job.status == 'CLOSED' %}secondary{% elif item.job.status == 'EXPIRED' %}danger{% else %}warning{% endif %}">
+                                        {{ item.job.status }}
+                                    </span>
+                                </td>
+                                <td class="text-end">
+                                    {% if item.company_id == verified_company.company_id %}
+                                        <div class="d-inline-flex gap-1">
+                                            <a href="{% url 'jobs:internal_job_edit' item.job.job_id %}" class="btn btn-outline-primary btn-sm">
+                                                Edit
+                                            </a>
+                                            {% if item.job.status == 'ACTIVE' %}
+                                                <form method="post" action="{% url 'jobs:internal_job_status' item.job.job_id %}">
+                                                    {% csrf_token %}
+                                                    <input type="hidden" name="new_status" value="CLOSED">
+                                                    <input type="hidden" name="change_reason" value="Closed by recruiter">
+                                                    <input type="hidden" name="next" value="{% url 'jobs:recruiter_job_list' %}?status={{ status_filter }}">
+                                                    <button type="submit" class="btn btn-outline-secondary btn-sm">Close</button>
+                                                </form>
+                                            {% elif item.job.status == 'CLOSED' or item.job.status == 'INACTIVE' %}
+                                                <form method="post" action="{% url 'jobs:internal_job_status' item.job.job_id %}">
+                                                    {% csrf_token %}
+                                                    <input type="hidden" name="new_status" value="ACTIVE">
+                                                    <input type="hidden" name="change_reason" value="Reopened by recruiter">
+                                                    <input type="hidden" name="next" value="{% url 'jobs:recruiter_job_list' %}?status={{ status_filter }}">
+                                                    <button type="submit" class="btn btn-outline-success btn-sm">Reopen</button>
+                                                </form>
+                                            {% endif %}
+                                        </div>
+                                    {% else %}
+                                        <span class="small text-muted">Previous company</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="p-4 text-center text-muted">
+                No jobs found in this view.
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

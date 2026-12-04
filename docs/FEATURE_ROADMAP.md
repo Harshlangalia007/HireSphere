@@ -31,7 +31,7 @@ This document defines the incremental, feature-by-feature development plan for *
 | 04 | Recruiter Registration & Employment Submission | `docs/features/04_recruiter_registration.md` | 02 | `COMPLETED` |
 | 05 | Company Management & Recruiter Associations | `docs/features/05_company_management.md` | 04 | `COMPLETED` |
 | 06 | Recruiter Verification & LinkedIn Integration | `docs/features/06_recruiter_verification.md` | 04, 05 | `COMPLETED` |
-| 07 | Internal Job Management & Status History | `docs/features/07_internal_job_management.md` | 05, 06 | `PLANNED` |
+| 07 | Internal Job Management & Status History | `docs/features/07_internal_job_management.md` | 05, 06 | `COMPLETED` |
 | 08 | External Job Aggregation & Fetch Logging | `docs/features/08_external_job_aggregation.md` | 01 | `PLANNED` |
 | 09 | Rule-Based Keyword Classification | `docs/features/09_keyword_classification.md` | 07, 08 | `PLANNED` |
 | 10 | Unified Job Search & Filtering | `docs/features/10_job_search_and_filtering.md` | 07, 08, 09 | `PLANNED` |
@@ -106,7 +106,7 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Expected Deliverables**:
   - `jobs` app models/forms/views for internal job CRUD, verified-recruiter gate, locked verified-company assignment, and transactional status history logging.
 - **Testing Requirements**: Unapproved recruiter blocked from posting, company locked to verified employment, job ownership enforcement, job status transition and history log tests.
-- **Status**: `PLANNED`
+- **Status**: `COMPLETED`
 
 ### Feature 08 — External Job Aggregation & Fetch Logging
 - **Description**: Build periodic Django management commands using Python `requests` to fetch publicly available jobs from permitted APIs (e.g., Greenhouse, Lever, Ashby), normalize records into `jobs` and `external_jobs`, prevent duplicates via `(source, external_reference)`, track `fetch_logs`, and verify job absence across multiple consecutive fetches before marking expired (preserving expired records).

@@ -994,3 +994,33 @@ class RecruiterVerificationAndLinkedInTests(TestCase):
         self.recruiter.refresh_from_db()
         self.assertEqual(self.recruiter.approval_status, Recruiter.ApprovalStatus.REJECTED)
         self.assertFalse(can_post_internal_jobs(self.recruiter_user))
+
+    def test_approving_new_company_claim_removes_previous_verified_company(self):
+        self.recruiter.linkedin_status = Recruiter.LinkedInStatus.CONNECTED
+        self.recruiter.linkedin_member_id = "li-switch-1"
+        self.recruiter.save()
+
+        self.client.force_login(self.admin_user)
+        first_review_url = reverse(
+            "accounts:admin_employment_review",
+            kwargs={"employment_id": self.employment.employment_id},
+        )
+        self.client.post(first_review_url, {"action": "approve"})
+
+        new_emp = RecruiterEmployment.objects.create(
+            recruiter=self.recruiter,
+            company=self.second_company,
+            employer_name="Beta Labs",
+            verification_method=RecruiterEmployment.VerificationMethod.MANUAL,
+            verification_status=RecruiterEmployment.VerificationStatus.PENDING,
+        )
+        second_review_url = reverse(
+            "accounts:admin_employment_review",
+            kwargs={"employment_id": new_emp.employment_id},
+        )
+        self.client.post(second_review_url, {"action": "approve"})
+
+        self.assertFalse(
+            RecruiterEmployment.objects.filter(pk=self.employment.employment_id).exists()
+        )
+        self.assertEqual(list(get_verified_companies(self.recruiter)), [self.second_company])

@@ -110,10 +110,29 @@
 
 <div class="card border-0 shadow-sm">
     <div class="card-body p-4">
-        <h2 class="h5 fw-semibold mb-2">Open Positions</h2>
-        <p class="text-muted small mb-0">
-            Internal job openings posted by verified recruiters for {{ company.company_name }} will appear here once Feature 07 &amp; Feature 10 are implemented.
-        </p>
+        <h2 class="h5 fw-semibold mb-3">Open Positions</h2>
+        {% if open_internal_jobs %}
+            <div class="list-group list-group-flush">
+                {% for item in open_internal_jobs %}
+                    <a href="{% url 'jobs:job_detail' item.job.job_id %}" class="list-group-item list-group-item-action px-0">
+                        <div class="d-flex justify-content-between align-items-center gap-2">
+                            <div>
+                                <div class="fw-semibold">{{ item.job.title }}</div>
+                                <div class="small text-muted">
+                                    {{ item.job.get_job_type_display }} &middot; {{ item.job.get_experience_level_display }}
+                                    {% if item.job.location %}&middot; {{ item.job.location }}{% endif %}
+                                </div>
+                            </div>
+                            <span class="badge text-bg-success">ACTIVE</span>
+                        </div>
+                    </a>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="text-muted small mb-0">
+                No active internal positions listed for {{ company.company_name }} right now.
+            </p>
+        {% endif %}
     </div>
 </div>
 {% endblock %}

@@ -67,6 +67,11 @@ def get_verified_companies(recruiter):
     )
 
 
+def get_verified_company(recruiter):
+    """Return the recruiter's single verified active Company, or None."""
+    return get_verified_companies(recruiter).first()
+
+
 def can_post_internal_jobs(user):
     """
     Return True only when `user` is an active, APPROVED RECRUITER with at least

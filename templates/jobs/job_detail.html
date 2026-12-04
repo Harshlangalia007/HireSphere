@@ -1,0 +1,151 @@
+{% extends "base/base.html" %}
+
+{% block title %}{{ job.title }} — HireSphere{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-lg-8">
+        <div class="card border-0 shadow-sm mb-4">
+            <div class="card-body p-4">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <span class="badge text-bg-primary">{{ job.origin_type }}</span>
+                    <span class="badge text-bg-{% if job.status == 'ACTIVE' %}success{% elif job.status == 'CLOSED' %}secondary{% elif job.status == 'EXPIRED' %}danger{% else %}warning{% endif %}">
+                        {{ job.status }}
+                    </span>
+                    <span class="badge text-bg-light border">{{ job.get_job_type_display }}</span>
+                    <span class="badge text-bg-light border">{{ job.get_experience_level_display }}</span>
+                </div>
+
+                <h1 class="h3 fw-bold mb-2">{{ job.title }}</h1>
+
+                {% if internal_detail %}
+                    <p class="text-muted mb-3">
+                        <a href="{% url 'companies:company_detail' internal_detail.company.company_id %}" class="fw-semibold text-decoration-none">
+                            {{ internal_detail.company.company_name }}
+                        </a>
+                        {% if job.location %}
+                            &middot; {{ job.location }}
+                        {% endif %}
+                    </p>
+                {% endif %}
+
+                <div class="row g-3 small text-muted mb-4">
+                    {% if internal_detail and internal_detail.salary_min or internal_detail and internal_detail.salary_max %}
+                        <div class="col-sm-6">
+                            <strong>Salary Range:</strong>
+                            {% if internal_detail.salary_min and internal_detail.salary_max %}
+                                {{ internal_detail.salary_min }} – {{ internal_detail.salary_max }}
+                            {% elif internal_detail.salary_min %}
+                                From {{ internal_detail.salary_min }}
+                            {% else %}
+                                Up to {{ internal_detail.salary_max }}
+                            {% endif %}
+                        </div>
+                    {% endif %}
+                    {% if internal_detail and internal_detail.closing_date %}
+                        <div class="col-sm-6">
+                            <strong>Closing Date:</strong> {{ internal_detail.closing_date }}
+                        </div>
+                    {% endif %}
+                    {% if job.posted_at %}
+                        <div class="col-sm-6">
+                            <strong>Posted:</strong> {{ job.posted_at|date:"M d, Y" }}
+                        </div>
+                    {% endif %}
+                </div>
+
+                <hr>
+                <h2 class="h5 fw-semibold mb-3">Job Description</h2>
+                <div class="mb-0">{{ job.description|linebreaksbr }}</div>
+            </div>
+        </div>
+
+        {% if can_view_history %}
+            <div class="card border-0 shadow-sm">
+                <div class="card-body p-4">
+                    <h2 class="h5 fw-semibold mb-3">Status History</h2>
+                    {% if status_history %}
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>From</th>
+                                        <th>To</th>
+                                        <th>Reason</th>
+                                        <th>Changed At</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for entry in status_history %}
+                                        <tr>
+                                            <td>{{ entry.old_status|default:"—" }}</td>
+                                            <td><span class="badge text-bg-secondary">{{ entry.new_status }}</span></td>
+                                            <td>{{ entry.change_reason|default:"—" }}</td>
+                                            <td class="small text-muted">{{ entry.changed_at|date:"M d, Y H:i" }}</td>
+                                        </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    {% else %}
+                        <p class="text-muted small mb-0">No status changes recorded yet.</p>
+                    {% endif %}
+                </div>
+            </div>
+        {% endif %}
+    </div>
+
+    <div class="col-lg-4">
+        <div class="card border-0 shadow-sm mb-4">
+            <div class="card-body p-4">
+                <h2 class="h6 text-uppercase text-muted fw-semibold mb-3">Candidate Actions</h2>
+                <div class="d-grid gap-2">
+                    <button type="button" class="btn btn-primary" disabled title="Available in Feature 12">
+                        Apply Now (Coming in Feature 12)
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary" disabled title="Available in Feature 11">
+                        Save Job (Coming in Feature 11)
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        {% if can_manage_job %}
+            <div class="card border-0 shadow-sm">
+                <div class="card-body p-4">
+                    <h2 class="h6 text-uppercase text-muted fw-semibold mb-3">Recruiter Controls</h2>
+                    <div class="d-grid gap-2 mb-3">
+                        <a href="{% url 'jobs:internal_job_edit' job.job_id %}" class="btn btn-outline-primary btn-sm">
+                            Edit Job Details
+                        </a>
+                    </div>
+
+                    <form method="post" action="{% url 'jobs:internal_job_status' job.job_id %}">
+                        {% csrf_token %}
+                        <div class="mb-2">
+                            <label for="id_new_status" class="form-label small fw-semibold">Update Status</label>
+                            <select name="new_status" id="id_new_status" class="form-select form-select-sm">
+                                <option value="ACTIVE" {% if job.status == 'ACTIVE' %}selected{% endif %}>Active</option>
+                                <option value="CLOSED" {% if job.status == 'CLOSED' %}selected{% endif %}>Closed</option>
+                                <option value="INACTIVE" {% if job.status == 'INACTIVE' %}selected{% endif %}>Inactive</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <input
+                                type="text"
+                                name="change_reason"
+                                class="form-control form-control-sm"
+                                maxlength="255"
+                                placeholder="Optional reason (e.g. Position filled)"
+                            >
+                        </div>
+                        <div class="d-grid">
+                            <button type="submit" class="btn btn-dark btn-sm">Update Status</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

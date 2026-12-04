@@ -14,6 +14,7 @@ from apps.accounts.permissions import RoleRequiredMixin
 from apps.companies.forms import CompanyAdminForm, CompanyForm
 from apps.companies.models import Company, RecruiterEmployment
 from apps.companies.permissions import CompanyManageMixin, can_manage_company
+from apps.jobs.models import InternalJob, Job
 
 
 class CompanyListView(ListView):
@@ -106,12 +107,22 @@ class CompanyDetailView(DetailView):
                 company=company,
             ).first()
 
+        open_internal_jobs = (
+            InternalJob.objects.filter(
+                company=company,
+                job__status=Job.Status.ACTIVE,
+            )
+            .select_related("job")
+            .order_by("-job__posted_at", "-job__created_at")
+        )
+
         context.update(
             {
                 "verified_recruiter_count": verified_recruiter_count,
                 "can_manage": can_manage,
                 "team_employments": team_employments,
                 "my_employment": my_employment,
+                "open_internal_jobs": open_internal_jobs,
             }
         )
         return context
