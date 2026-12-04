@@ -7,12 +7,14 @@ from apps.jobs.views import (
     InternalJobStatusUpdateView,
     InternalJobUpdateView,
     JobDetailView,
+    JobSearchView,
     RecruiterJobListView,
 )
 
 app_name = "jobs"
 
 urlpatterns = [
+    path("", JobSearchView.as_view(), name="job_list"),
     path("<int:job_id>/", JobDetailView.as_view(), name="job_detail"),
     path("recruiter/manage/", RecruiterJobListView.as_view(), name="recruiter_job_list"),
     path("recruiter/create/", InternalJobCreateView.as_view(), name="internal_job_create"),

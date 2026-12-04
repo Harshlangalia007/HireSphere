@@ -4,7 +4,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
-from apps.jobs.models import Job
+from apps.jobs.models import Job, RoleCategory
 
 
 class InternalJobForm(forms.Form):
@@ -128,3 +128,78 @@ class JobStatusUpdateForm(forms.Form):
 
     def clean_change_reason(self):
         return (self.cleaned_data.get("change_reason") or "").strip() or None
+
+
+class JobFilterForm(forms.Form):
+    """GET filter form for unified internal + external job search."""
+
+    SORT_CHOICES = (
+        ("newest", "Newest First"),
+        ("relevance", "Highest Category Score"),
+    )
+
+    q = forms.CharField(
+        label="Keyword",
+        required=False,
+        max_length=150,
+        widget=forms.TextInput(
+            attrs={
+                "class": "form-control",
+                "placeholder": "Title, skill, or company...",
+            }
+        ),
+    )
+    category = forms.ModelChoiceField(
+        label="Role Category",
+        queryset=RoleCategory.objects.order_by("category_name"),
+        required=False,
+        empty_label="All Categories",
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+    location = forms.CharField(
+        label="Location",
+        required=False,
+        max_length=150,
+        widget=forms.TextInput(
+            attrs={"class": "form-control", "placeholder": "City or Remote"}
+        ),
+    )
+    job_type = forms.ChoiceField(
+        label="Job Type",
+        choices=[("", "All Job Types"), *Job.JobType.choices],
+        required=False,
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+    experience_level = forms.ChoiceField(
+        label="Experience Level",
+        choices=[("", "All Levels"), *Job.ExperienceLevel.choices],
+        required=False,
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+    origin_type = forms.ChoiceField(
+        label="Source Type",
+        choices=[
+            ("", "All Sources (Internal & External)"),
+            (Job.OriginType.INTERNAL, "Internal (HireSphere)"),
+            (Job.OriginType.EXTERNAL, "External (Aggregated)"),
+        ],
+        required=False,
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+    include_expired = forms.BooleanField(
+        label="Include expired external listings",
+        required=False,
+        widget=forms.CheckboxInput(attrs={"class": "form-check-input"}),
+    )
+    sort = forms.ChoiceField(
+        label="Sort By",
+        choices=SORT_CHOICES,
+        required=False,
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+
+    def clean_q(self):
+        return (self.cleaned_data.get("q") or "").strip()
+
+    def clean_location(self):
+        return (self.cleaned_data.get("location") or "").strip()

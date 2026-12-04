@@ -8,10 +8,14 @@
         <div class="col-lg-8">
             <span class="badge text-bg-primary mb-2">Hybrid Job Portal &amp; Aggregator</span>
             <h1 class="display-6 fw-bold mb-3">Discover Internal &amp; External Opportunities in One Place</h1>
-            <p class="lead text-muted mb-0">
+            <p class="lead text-muted mb-4">
                 HireSphere combines direct company job postings and interview tracking with aggregated
                 openings from permitted public job boards—classified cleanly by role and skills.
             </p>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{% url 'jobs:job_list' %}" class="btn btn-primary">Browse All Jobs</a>
+                <a href="{% url 'companies:company_list' %}" class="btn btn-outline-secondary">Explore Companies</a>
+            </div>
         </div>
     </div>
 </section>

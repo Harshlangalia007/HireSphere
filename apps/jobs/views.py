@@ -4,6 +4,7 @@ from datetime import datetime, time
 
 from django.contrib import messages
 from django.db import transaction
+from django.db.models import Max, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -13,7 +14,7 @@ from django.views.generic import DetailView, FormView, ListView
 
 from apps.accounts.models import Recruiter
 from apps.accounts.verification import get_verified_company
-from apps.jobs.forms import InternalJobForm, JobStatusUpdateForm
+from apps.jobs.forms import InternalJobForm, JobFilterForm, JobStatusUpdateForm
 from apps.jobs.models import InternalJob, Job, JobStatusHistory
 from apps.jobs.permissions import InternalJobOwnerMixin, VerifiedRecruiterMixin
 from apps.jobs.services.classification import classify_job
@@ -344,3 +345,92 @@ class InternalJobStatusUpdateView(InternalJobOwnerMixin, View):
             f"Job status updated from {old_status} to {new_status}.",
         )
         return redirect(next_url)
+
+
+class JobSearchView(ListView):
+    """Unified public search & filtering across active internal and external jobs."""
+
+    model = Job
+    template_name = "jobs/job_list.html"
+    context_object_name = "jobs"
+    paginate_by = 12
+
+    def get_filter_form(self):
+        if not hasattr(self, "_filter_form"):
+            self._filter_form = JobFilterForm(self.request.GET or None)
+        return self._filter_form
+
+    def get_queryset(self):
+        form = self.get_filter_form()
+        cleaned = form.cleaned_data if form.is_valid() else {}
+
+        qs = Job.objects.select_related(
+            "internal_detail__company",
+            "external_detail__source",
+        ).prefetch_related("job_categories__category")
+
+        if cleaned.get("include_expired"):
+            qs = qs.filter(
+                Q(status=Job.Status.ACTIVE)
+                | Q(origin_type=Job.OriginType.EXTERNAL, status=Job.Status.EXPIRED)
+            )
+        else:
+            qs = qs.filter(status=Job.Status.ACTIVE)
+
+        keyword = cleaned.get("q")
+        if keyword:
+            qs = qs.filter(
+                Q(title__icontains=keyword)
+                | Q(description__icontains=keyword)
+                | Q(internal_detail__company__company_name__icontains=keyword)
+                | Q(external_detail__source_company_name__icontains=keyword)
+            )
+
+        location = cleaned.get("location")
+        if location:
+            qs = qs.filter(location__icontains=location)
+
+        job_type = cleaned.get("job_type")
+        if job_type:
+            qs = qs.filter(job_type=job_type)
+
+        experience_level = cleaned.get("experience_level")
+        if experience_level:
+            qs = qs.filter(experience_level=experience_level)
+
+        origin_type = cleaned.get("origin_type")
+        if origin_type:
+            qs = qs.filter(origin_type=origin_type)
+
+        category = cleaned.get("category")
+        sort_by = cleaned.get("sort") or "newest"
+        if category:
+            qs = qs.filter(job_categories__category=category)
+            if sort_by == "relevance":
+                return qs.annotate(
+                    selected_category_score=Max(
+                        "job_categories__match_score",
+                        filter=Q(job_categories__category=category),
+                    )
+                ).order_by("-selected_category_score", "-posted_at", "-job_id")
+            return qs.distinct().order_by("-posted_at", "-job_id")
+
+        return qs.order_by("-posted_at", "-job_id")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        query_params = self.request.GET.copy()
+        query_params.pop("page", None)
+
+        context.update(
+            {
+                "filter_form": self.get_filter_form(),
+                "filter_querystring": query_params.urlencode(),
+                "has_active_filters": any(
+                    bool(val.strip())
+                    for key, val in query_params.items()
+                    if key != "sort" or val != "newest"
+                ),
+            }
+        )
+        return context

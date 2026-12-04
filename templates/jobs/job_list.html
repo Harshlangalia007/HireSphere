@@ -1,0 +1,168 @@
+{% extends "base/base.html" %}
+
+{% block title %}Browse Jobs — HireSphere{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+    <div>
+        <h1 class="h3 fw-bold mb-1">Browse Jobs</h1>
+        <p class="text-muted mb-0">
+            Search active internal company postings and aggregated external opportunities in one place.
+        </p>
+    </div>
+    <span class="badge text-bg-dark fs-6">{{ page_obj.paginator.count }} Job{{ page_obj.paginator.count|pluralize }}</span>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-4 col-xl-3">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body p-4">
+                <h2 class="h6 text-uppercase text-muted fw-semibold mb-3">Filter Opportunities</h2>
+                <form method="get" action="{% url 'jobs:job_list' %}">
+                    <div class="mb-3">
+                        <label for="{{ filter_form.q.id_for_label }}" class="form-label small fw-semibold">Keyword</label>
+                        {{ filter_form.q }}
+                    </div>
+                    <div class="mb-3">
+                        <label for="{{ filter_form.category.id_for_label }}" class="form-label small fw-semibold">Category</label>
+                        {{ filter_form.category }}
+                    </div>
+                    <div class="mb-3">
+                        <label for="{{ filter_form.location.id_for_label }}" class="form-label small fw-semibold">Location</label>
+                        {{ filter_form.location }}
+                    </div>
+                    <div class="mb-3">
+                        <label for="{{ filter_form.job_type.id_for_label }}" class="form-label small fw-semibold">Job Type</label>
+                        {{ filter_form.job_type }}
+                    </div>
+                    <div class="mb-3">
+                        <label for="{{ filter_form.experience_level.id_for_label }}" class="form-label small fw-semibold">Experience</label>
+                        {{ filter_form.experience_level }}
+                    </div>
+                    <div class="mb-3">
+                        <label for="{{ filter_form.origin_type.id_for_label }}" class="form-label small fw-semibold">Source Type</label>
+                        {{ filter_form.origin_type }}
+                    </div>
+                    <div class="mb-3">
+                        <label for="{{ filter_form.sort.id_for_label }}" class="form-label small fw-semibold">Sort By</label>
+                        {{ filter_form.sort }}
+                    </div>
+                    <div class="form-check mb-3">
+                        {{ filter_form.include_expired }}
+                        <label class="form-check-label small" for="{{ filter_form.include_expired.id_for_label }}">
+                            Include expired external jobs
+                        </label>
+                    </div>
+                    <div class="d-grid gap-2">
+                        <button type="submit" class="btn btn-primary">Apply Filters</button>
+                        {% if has_active_filters %}
+                            <a href="{% url 'jobs:job_list' %}" class="btn btn-outline-secondary btn-sm">Reset Filters</a>
+                        {% endif %}
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-8 col-xl-9">
+        {% if jobs %}
+            <div class="d-flex flex-column gap-3">
+                {% for job in jobs %}
+                    <div class="card border-0 shadow-sm">
+                        <div class="card-body p-4">
+                            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <span class="badge text-bg-{% if job.origin_type == 'INTERNAL' %}primary{% else %}info{% endif %}">
+                                        {{ job.origin_type }}
+                                    </span>
+                                    {% if job.status == 'EXPIRED' %}
+                                        <span class="badge text-bg-danger">EXPIRED</span>
+                                    {% endif %}
+                                    <span class="badge text-bg-light border">{{ job.get_job_type_display }}</span>
+                                    <span class="badge text-bg-light border">{{ job.get_experience_level_display }}</span>
+                                </div>
+                                {% if job.posted_at %}
+                                    <span class="small text-muted">{{ job.posted_at|date:"M d, Y" }}</span>
+                                {% endif %}
+                            </div>
+
+                            <h2 class="h5 fw-bold mb-1">
+                                <a href="{% url 'jobs:job_detail' job.job_id %}" class="text-decoration-none text-dark">
+                                    {{ job.title }}
+                                </a>
+                            </h2>
+
+                            <p class="small text-muted mb-2">
+                                {% if job.origin_type == 'INTERNAL' and job.internal_detail %}
+                                    <strong>{{ job.internal_detail.company.company_name }}</strong>
+                                {% elif job.origin_type == 'EXTERNAL' and job.external_detail %}
+                                    <strong>{{ job.external_detail.source_company_name|default:job.external_detail.source.source_name }}</strong>
+                                    <span class="text-secondary">({{ job.external_detail.source.source_name }})</span>
+                                {% endif %}
+                                {% if job.location %}
+                                    &middot; {{ job.location }}
+                                {% endif %}
+                            </p>
+
+                            <p class="text-muted small mb-3">
+                                {{ job.description|truncatewords:30 }}
+                            </p>
+
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                <div class="d-flex flex-wrap gap-1">
+                                    {% for jc in job.job_categories.all|slice:":3" %}
+                                        <span class="badge rounded-pill text-bg-dark">{{ jc.category.category_name }}</span>
+                                    {% endfor %}
+                                </div>
+                                <a href="{% url 'jobs:job_detail' job.job_id %}" class="btn btn-outline-primary btn-sm">
+                                    View Details
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+
+            {% if is_paginated %}
+                <nav aria-label="Job search pagination" class="mt-4">
+                    <ul class="pagination justify-content-center">
+                        {% if page_obj.has_previous %}
+                            <li class="page-item">
+                                <a class="page-link" href="?{% if filter_querystring %}{{ filter_querystring }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">
+                                    Previous
+                                </a>
+                            </li>
+                        {% else %}
+                            <li class="page-item disabled"><span class="page-link">Previous</span></li>
+                        {% endif %}
+
+                        <li class="page-item disabled">
+                            <span class="page-link">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+                        </li>
+
+                        {% if page_obj.has_next %}
+                            <li class="page-item">
+                                <a class="page-link" href="?{% if filter_querystring %}{{ filter_querystring }}&amp;{% endif %}page={{ page_obj.next_page_number }}">
+                                    Next
+                                </a>
+                            </li>
+                        {% else %}
+                            <li class="page-item disabled"><span class="page-link">Next</span></li>
+                        {% endif %}
+                    </ul>
+                </nav>
+            {% endif %}
+        {% else %}
+            <div class="card border-0 shadow-sm">
+                <div class="card-body p-5 text-center">
+                    <h2 class="h5 fw-semibold mb-2">No matching jobs found</h2>
+                    <p class="text-muted mb-3">
+                        Try broadening your keyword, clearing filters, or toggling expired external listings.
+                    </p>
+                    <a href="{% url 'jobs:job_list' %}" class="btn btn-primary btn-sm">Reset Filters</a>
+                </div>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

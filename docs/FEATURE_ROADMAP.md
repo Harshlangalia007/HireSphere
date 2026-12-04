@@ -34,9 +34,9 @@ This document defines the incremental, feature-by-feature development plan for *
 | 07 | Internal Job Management & Status History | `docs/features/07_internal_job_management.md` | 05, 06 | `COMPLETED` |
 | 08 | External Job Aggregation & Fetch Logging | `docs/features/08_external_job_aggregation.md` | 01, 07 | `COMPLETED` |
 | 09 | Rule-Based Keyword Classification | `docs/features/09_keyword_classification.md` | 07, 08 | `COMPLETED` |
-| 10 | Unified Job Search & Filtering | `docs/features/10_job_search_and_filtering.md` | 07, 08, 09 | `PLANNED` |
-| 11 | Saved Jobs (Bookmarks) | `docs/features/11_saved_jobs.md` | 03, 10 | `PLANNED` |
-| 12 | Job Applications (Internal & External Redirect) | `docs/features/12_job_applications.md` | 03, 07, 10 | `PLANNED` |
+| 10 | Unified Job Search & Filtering | `docs/features/10_job_search_and_filtering.md` | 07, 08, 09 | `COMPLETED` |
+| 11 | Saved Jobs (Bookmarks) | `docs/features/11_saved_jobs.md` | 03, 10 | `AWAITING_APPROVAL` |
+| 12 | Job Applications (Internal & External Redirect) | `docs/features/12_job_applications.md` | 03, 07, 10 | `AWAITING_APPROVAL` |
 | 13 | Application Withdrawal & Reapplication | `docs/features/13_application_withdrawal_and_reapplication.md` | 12 | `PLANNED` |
 | 14 | Interview Round Management & Feedback | `docs/features/14_interview_management.md` | 12 | `PLANNED` |
 | 15 | Admin Management Dashboard | `docs/features/15_admin_dashboard.md` | 02–14 | `PLANNED` |
@@ -114,7 +114,7 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Expected Deliverables**:
   - Adapter modules per permitted source, `fetch_external_jobs` management command, multi-fetch expiry verification logic, and `fetch_logs` recording.
 - **Testing Requirements**: Mocked API response parsing, deduplication tests, multi-fetch expiry threshold tests, error logging on API failure.
-- **Status**: `AWAITING_APPROVAL`
+- **Status**: `COMPLETED`
 
 ### Feature 09 — Rule-Based Keyword Classification
 - **Description**: Document and implement the rule-based classification engine using `role_categories`, `keywords`, `category_keywords`, `job_keywords`, and `job_categories` with the scoring formula `Score = 5T + 2K + C` and safeguards against generic keyword false positives.
@@ -122,7 +122,7 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Expected Deliverables**:
   - Classification service module, management command for batch/re-classification, and automatic classification hooks on job creation/import.
 - **Testing Requirements**: Scoring formula unit tests (`5T + 2K + C`), generic keyword suppression tests, category ranking verification.
-- **Status**: `AWAITING_APPROVAL`
+- **Status**: `COMPLETED`
 
 ### Feature 10 — Unified Job Search & Filtering
 - **Description**: Provide candidates and visitors with a unified search interface covering both internal and external jobs, supporting filtering by category, location, job type, experience level, source type, and clear display of expired status.
@@ -130,7 +130,7 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Expected Deliverables**:
   - Search & filter views, paginated Bootstrap 5 job listing templates, and job detail page.
 - **Testing Requirements**: Combined internal/external query tests, multi-filter combinations, expired badge visibility, pagination tests.
-- **Status**: `PLANNED`
+- **Status**: `COMPLETED`
 
 ### Feature 11 — Saved Jobs (Bookmarks)
 - **Description**: Allow candidates to bookmark/unbookmark both internal and external jobs, preserving saved records even if an external or internal job expires.
@@ -138,7 +138,7 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Expected Deliverables**:
   - Bookmark toggle endpoints/views, "Saved Jobs" dashboard page, mapped to `saved_jobs`.
 - **Testing Requirements**: Duplicate bookmark prevention, unbookmarking, expired saved job retention test, candidate-only access.
-- **Status**: `PLANNED`
+- **Status**: `AWAITING_APPROVAL`
 
 ### Feature 12 — Job Applications (Internal & External Redirect)
 - **Description**: Allow candidates to apply directly to active internal jobs (and redirect cleanly to original external URLs for external jobs). Enable recruiters to view applicants for their company's jobs and update application statuses.
@@ -146,7 +146,7 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Expected Deliverables**:
   - `applications` app with apply flow, candidate application tracker, recruiter applicant management views, and status validation.
 - **Testing Requirements**: Active internal job application, blocked application to expired/closed jobs, recruiter cross-company access denial.
-- **Status**: `PLANNED`
+- **Status**: `AWAITING_APPROVAL`
 
 ### Feature 13 — Application Withdrawal & Reapplication
 - **Description**: Allow candidates to withdraw an active application and reapply to the same job afterward while preserving every attempt as a separate historical record (`Attempt 1: APPLIED -> WITHDRAWN`, `Attempt 2: APPLIED`) and blocking concurrent active attempts.

@@ -1048,3 +1048,165 @@ class SavedExternalJobConsistencyTests(TransactionTestCase):
             if created_temp_table:
                 with connection.cursor() as cursor:
                     cursor.execute("DROP TABLE IF EXISTS saved_jobs;")
+
+
+class UnifiedJobSearchTests(TestCase):
+    """Verify Feature 10 unified public `/jobs/` search, multi-filters, expired toggle, and pagination."""
+
+    def setUp(self):
+        seed_starter_rules()
+        self.company = Company.objects.create(
+            company_name="Apex Cloud",
+            industry="Cloud",
+            location="Pune",
+            company_status=Company.CompanyStatus.ACTIVE,
+        )
+        rec_user = User.objects.create_user(
+            email="search_recruiter@apex.example",
+            password="StrongPass!123",
+            account_role=User.AccountRole.RECRUITER,
+            account_status=User.AccountStatus.ACTIVE,
+        )
+        recruiter = Recruiter.objects.create(
+            user=rec_user,
+            linkedin_member_id="li-apex-1",
+            linkedin_status=Recruiter.LinkedInStatus.CONNECTED,
+            approval_status=Recruiter.ApprovalStatus.APPROVED,
+        )
+        self.source = JobSource.objects.create(
+            source_name="Greenhouse: Zenith",
+            source_type=JobSource.SourceType.PUBLIC_API,
+            base_url="https://boards-api.greenhouse.io/v1/boards/zenith/jobs?content=true",
+            is_enabled=True,
+        )
+
+        # Active internal job (high Backend score)
+        self.internal_active = Job.objects.create(
+            origin_type=Job.OriginType.INTERNAL,
+            title="Senior Backend Django Engineer",
+            description="Django, Python, FastAPI, PostgreSQL, REST API, microservices.",
+            location="Pune",
+            job_type=Job.JobType.FULL_TIME,
+            experience_level=Job.ExperienceLevel.SENIOR,
+            status=Job.Status.ACTIVE,
+            posted_at=timezone.now() - timedelta(days=1),
+        )
+        InternalJob.objects.create(
+            job=self.internal_active, company=self.company, posted_by=recruiter
+        )
+        classify_job(self.internal_active)
+
+        # Closed internal job (must remain hidden from public search)
+        self.internal_closed = Job.objects.create(
+            origin_type=Job.OriginType.INTERNAL,
+            title="Closed Secret Internal Role",
+            description="Private closed internal listing.",
+            location="Pune",
+            job_type=Job.JobType.FULL_TIME,
+            experience_level=Job.ExperienceLevel.MID_LEVEL,
+            status=Job.Status.CLOSED,
+            posted_at=timezone.now() - timedelta(days=2),
+        )
+        InternalJob.objects.create(
+            job=self.internal_closed, company=self.company, posted_by=recruiter
+        )
+
+        # Active external job (lower Backend score)
+        self.external_active = Job.objects.create(
+            origin_type=Job.OriginType.EXTERNAL,
+            title="Junior Python API Developer",
+            description="Work with Python and MariaDB.",
+            location="Remote - India",
+            job_type=Job.JobType.REMOTE,
+            experience_level=Job.ExperienceLevel.JUNIOR,
+            status=Job.Status.ACTIVE,
+            posted_at=timezone.now(),
+        )
+        ExternalJob.objects.create(
+            job=self.external_active,
+            source=self.source,
+            external_reference="zen-1",
+            original_url="https://boards.greenhouse.io/zenith/jobs/1",
+            source_company_name="Zenith Labs",
+        )
+        classify_job(self.external_active)
+
+        # Expired external job (hidden by default; shown when include_expired=on)
+        self.external_expired = Job.objects.create(
+            origin_type=Job.OriginType.EXTERNAL,
+            title="Legacy Expired Backend Role",
+            description="Django and MariaDB maintenance.",
+            location="Remote",
+            job_type=Job.JobType.REMOTE,
+            experience_level=Job.ExperienceLevel.MID_LEVEL,
+            status=Job.Status.EXPIRED,
+            posted_at=timezone.now() - timedelta(days=5),
+        )
+        ExternalJob.objects.create(
+            job=self.external_expired,
+            source=self.source,
+            external_reference="zen-old",
+            original_url="https://boards.greenhouse.io/zenith/jobs/old",
+            source_company_name="Zenith Labs",
+        )
+        classify_job(self.external_expired)
+
+    def test_unified_search_defaults_expired_toggle_and_multi_filters(self):
+        list_url = reverse("jobs:job_list")
+
+        # Default search shows both active internal and active external, hides closed & expired
+        resp = self.client.get(list_url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Senior Backend Django Engineer")
+        self.assertContains(resp, "Junior Python API Developer")
+        self.assertNotContains(resp, "Closed Secret Internal Role")
+        self.assertNotContains(resp, "Legacy Expired Backend Role")
+
+        # Include expired surfaces expired external job with EXPIRED badge while keeping closed internal hidden
+        exp_resp = self.client.get(list_url, {"include_expired": "on"})
+        self.assertContains(exp_resp, "Legacy Expired Backend Role")
+        self.assertContains(exp_resp, "EXPIRED")
+        self.assertNotContains(exp_resp, "Closed Secret Internal Role")
+
+        # Multi-filter combination across keyword (company name), origin, job_type, location
+        filtered = self.client.get(
+            list_url,
+            {
+                "q": "Zenith Labs",
+                "origin_type": Job.OriginType.EXTERNAL,
+                "job_type": Job.JobType.REMOTE,
+                "location": "Remote",
+            },
+        )
+        self.assertContains(filtered, "Junior Python API Developer")
+        self.assertNotContains(filtered, "Senior Backend Django Engineer")
+
+        # Category relevance sorting places higher-score internal job first despite older posted_at
+        backend_cat = RoleCategory.objects.get(category_name="Backend Engineering")
+        rel_resp = self.client.get(
+            list_url,
+            {"category": backend_cat.category_id, "sort": "relevance"},
+        )
+        jobs_page = list(rel_resp.context["jobs"])
+        self.assertEqual(jobs_page[0].job_id, self.internal_active.job_id)
+
+    def test_pagination_preserves_filter_querystring(self):
+        for i in range(13):
+            Job.objects.create(
+                origin_type=Job.OriginType.EXTERNAL,
+                title=f"Paginated Cloud Engineer {i}",
+                description="Cloud infrastructure role.",
+                location="Remote",
+                job_type=Job.JobType.REMOTE,
+                experience_level=Job.ExperienceLevel.MID_LEVEL,
+                status=Job.Status.ACTIVE,
+                posted_at=timezone.now() - timedelta(minutes=i + 1),
+            )
+        resp = self.client.get(
+            reverse("jobs:job_list"),
+            {"origin_type": Job.OriginType.EXTERNAL, "page": 2},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.context["is_paginated"])
+        self.assertIn("origin_type=EXTERNAL", resp.context["filter_querystring"])
+        self.assertGreaterEqual(len(resp.context["jobs"]), 2)
