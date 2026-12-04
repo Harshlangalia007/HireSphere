@@ -45,6 +45,20 @@
                     </div>
                 {% endif %}
 
+                {% if job_categories %}
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                        <span class="small text-muted fw-semibold">Categories:</span>
+                        {% for jc in job_categories %}
+                            <span
+                                class="badge rounded-pill text-bg-dark"
+                                {% if can_view_history %}title="Classification score: {{ jc.match_score }}"{% endif %}
+                            >
+                                {{ jc.category.category_name }}{% if can_view_history %} ({{ jc.match_score }}){% endif %}
+                            </span>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+
                 <div class="row g-3 small text-muted mb-4">
                     {% if internal_detail and internal_detail.salary_min or internal_detail and internal_detail.salary_max %}
                         <div class="col-sm-6">

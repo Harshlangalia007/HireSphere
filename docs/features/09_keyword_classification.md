@@ -1,9 +1,9 @@
 # Feature 09 — Rule-Based Keyword Classification
 
 - **Feature ID**: `09`
-- **Status**: `AWAITING_APPROVAL`
+- **Status**: `COMPLETED`
 - **Spec File**: `docs/features/09_keyword_classification.md`
-- **Dependencies**: Feature 07 (`COMPLETED`), Feature 08 (`AWAITING_APPROVAL` — implemented prior to Feature 09)
+- **Dependencies**: Feature 07 (`COMPLETED`), Feature 08 (`COMPLETED`)
 
 ---
 
@@ -190,14 +190,14 @@ To ensure broad keywords like `"python"`, `"sql"`, `"api"`, or `"cloud"` do **no
 
 ## 15. Acceptance Criteria
 
-- [ ] `RoleCategory`, `Keyword`, `CategoryKeyword`, `JobKeyword`, and `JobCategory` models map cleanly to all 5 MariaDB classification tables (including composite PKs) without altering the existing schema (`makemigrations --check --dry-run` passes).
-- [ ] Exact scoring formula `Score = 5T + 2K + C` and anti-generic safeguards are implemented and verified by unit tests.
-- [ ] Internal job creation/editing and external job sync automatically classify jobs.
-- [ ] `seed_classification_rules` and `classify_jobs` management commands work cleanly and idempotently.
-- [ ] Assigned categories appear on `/jobs/<int:job_id>/`.
-- [ ] `docs/sql/09_classification_queries.sql` documents explicit MariaDB SQL queries verifying `Score = 5T + 2K + C` directly in SQL across `job_keywords`, `category_keywords`, and `job_categories`.
-- [ ] All Feature 09 automated tests pass against MariaDB (`test_hiresphere`).
-- [ ] `docs/FEATURE_ROADMAP.md` is updated and changes are committed cleanly to Git.
+- [x] `RoleCategory`, `Keyword`, `CategoryKeyword`, `JobKeyword`, and `JobCategory` models map cleanly to all 5 MariaDB classification tables (including composite PKs) without altering the existing schema (`makemigrations --check --dry-run` passes).
+- [x] Exact scoring formula `Score = 5T + 2K + C` and anti-generic safeguards are implemented and verified by unit tests.
+- [x] Internal job creation/editing and external job sync automatically classify jobs.
+- [x] `seed_classification_rules` and `classify_jobs` management commands work cleanly and idempotently.
+- [x] Assigned categories appear on `/jobs/<int:job_id>/`.
+- [x] `docs/sql/09_classification_queries.sql` documents explicit MariaDB SQL queries verifying `Score = 5T + 2K + C` directly in SQL across `job_keywords`, `category_keywords`, and `job_categories`.
+- [x] All Feature 09 automated tests pass against MariaDB (`test_hiresphere`).
+- [x] `docs/FEATURE_ROADMAP.md` is updated and changes are committed cleanly to Git.
 
 ---
 

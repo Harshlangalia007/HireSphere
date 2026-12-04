@@ -2,7 +2,16 @@
 
 from django.contrib import admin
 
-from apps.jobs.models import ExternalJob, FetchLog, InternalJob, Job, JobSource, JobStatusHistory
+from apps.jobs.models import (
+    ExternalJob,
+    FetchLog,
+    InternalJob,
+    Job,
+    JobSource,
+    JobStatusHistory,
+    Keyword,
+    RoleCategory,
+)
 
 
 @admin.register(Job)
@@ -68,3 +77,19 @@ class FetchLogAdmin(admin.ModelAdmin):
     )
     list_filter = ("fetch_status", "source")
     search_fields = ("source__source_name", "error_summary")
+
+
+@admin.register(RoleCategory)
+class RoleCategoryAdmin(admin.ModelAdmin):
+    list_display = ("category_id", "category_name", "keyword_rule_count", "description")
+    search_fields = ("category_name",)
+
+    @admin.display(description="Keyword Rules")
+    def keyword_rule_count(self, obj):
+        return obj.category_keywords.count()
+
+
+@admin.register(Keyword)
+class KeywordAdmin(admin.ModelAdmin):
+    list_display = ("keyword_id", "keyword_text")
+    search_fields = ("keyword_text",)

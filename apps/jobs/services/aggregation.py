@@ -12,6 +12,7 @@ from django.utils import timezone
 from apps.jobs.aggregators import NormalizedExternalJob, get_adapter_for_source
 from apps.jobs.aggregators.base import validate_external_url
 from apps.jobs.models import ExternalJob, FetchLog, Job, JobSource, JobStatusHistory
+from apps.jobs.services.classification import classify_job
 
 
 @dataclass(slots=True)
@@ -85,6 +86,7 @@ def _upsert_external_job(
             new_status=Job.Status.ACTIVE,
             change_reason=f"Aggregated from {source.source_name}",
         )
+        classify_job(job, now=run_time)
         return True, False, job
 
     job = existing.job
@@ -135,6 +137,12 @@ def _upsert_external_job(
             "raw_payload",
         ]
     )
+    if (
+        "title" in job_fields_to_update
+        or "description" in job_fields_to_update
+        or not job.job_categories.exists()
+    ):
+        classify_job(job, now=run_time)
     return False, was_restored, job
 
 

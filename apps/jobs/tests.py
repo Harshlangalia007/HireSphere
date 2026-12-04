@@ -15,14 +15,20 @@ from django.utils import timezone
 from apps.accounts.models import Recruiter
 from apps.companies.models import Company, RecruiterEmployment
 from apps.jobs.models import (
+    CategoryKeyword,
     ExternalJob,
     FetchLog,
     InternalJob,
     Job,
+    JobCategory,
+    JobKeyword,
     JobSource,
     JobStatusHistory,
+    Keyword,
+    RoleCategory,
 )
 from apps.jobs.services.aggregation import sync_job_source
+from apps.jobs.services.classification import classify_job, seed_starter_rules
 
 User = get_user_model()
 
@@ -499,3 +505,216 @@ class ExternalJobAggregationTests(TestCase):
         # Only 2 enabled sources ran; disabled Ashby source skipped
         self.assertEqual(FetchLog.objects.count(), 2)
         self.assertEqual(FetchLog.objects.filter(source=self.ashby_source).count(), 0)
+
+
+class RuleBasedClassificationTests(TestCase):
+    """Verify Feature 09 (`5T + 2K + C`) scoring, anti-generic guards, hooks, and commands."""
+
+    def test_seed_idempotency_exact_formula_and_boundary_safeguards(self):
+        cats1, kws1, rules1 = seed_starter_rules()
+        self.assertEqual(cats1, 9)
+        self.assertGreater(kws1, 50)
+        self.assertGreater(rules1, 50)
+
+        # Second run is completely idempotent
+        cats2, kws2, rules2 = seed_starter_rules()
+        self.assertEqual(cats2, 0)
+        self.assertEqual(kws2, 0)
+        self.assertEqual(rules2, rules1)
+
+        # Python alone in description must NOT trigger AI / Machine Learning,
+        # while Backend matches title + description cleanly with exact 5T + 2K + C.
+        job = Job.objects.create(
+            origin_type=Job.OriginType.INTERNAL,
+            title="Backend Django Developer",
+            description="Build REST APIs using Python and MariaDB.",
+            job_type=Job.JobType.FULL_TIME,
+            experience_level=Job.ExperienceLevel.MID_LEVEL,
+            status=Job.Status.ACTIVE,
+        )
+        results = classify_job(job)
+        category_scores = {jc.category.category_name: jc.match_score for jc in results}
+
+        self.assertIn("Backend Engineering", category_scores)
+        self.assertNotIn("AI / Machine Learning", category_scores)
+        # Backend: T=2 (backend, django), K=2 (python, mariadb), C=3.00+4.00+1.50+2.50 = 11.00
+        # Score = 5*2 + 2*2 + 11.00 = 25.00
+        self.assertEqual(category_scores["Backend Engineering"], Decimal("25.00"))
+
+        # Boundary safeguard: "JavaScript Developer" must NOT match "java"
+        js_job = Job.objects.create(
+            origin_type=Job.OriginType.INTERNAL,
+            title="Senior JavaScript React Developer",
+            description="Build responsive SPA frontends in TypeScript and React.",
+            job_type=Job.JobType.FULL_TIME,
+            experience_level=Job.ExperienceLevel.SENIOR,
+            status=Job.Status.ACTIVE,
+        )
+        classify_job(js_job)
+        matched_words = set(
+            JobKeyword.objects.filter(job=js_job).values_list("keyword__keyword_text", flat=True)
+        )
+        self.assertIn("javascript", matched_words)
+        self.assertNotIn("java", matched_words)
+
+    def test_title_beats_description_and_reclassification_replaces_stale_categories(self):
+        cat = RoleCategory.objects.create(category_name="Test Domain", description="Custom test")
+        kw_title = Keyword.objects.create(keyword_text="customstack")
+        CategoryKeyword.objects.create(category=cat, keyword=kw_title, weight=Decimal("1.50"))
+
+        title_match_job = Job.objects.create(
+            origin_type=Job.OriginType.INTERNAL,
+            title="CustomStack Engineer",
+            description="General systems work.",
+            job_type=Job.JobType.FULL_TIME,
+            experience_level=Job.ExperienceLevel.MID_LEVEL,
+            status=Job.Status.ACTIVE,
+        )
+        desc_match_job = Job.objects.create(
+            origin_type=Job.OriginType.INTERNAL,
+            title="Software Engineer",
+            description="Experience with CustomStack required.",
+            job_type=Job.JobType.FULL_TIME,
+            experience_level=Job.ExperienceLevel.MID_LEVEL,
+            status=Job.Status.ACTIVE,
+        )
+        res_title = classify_job(title_match_job)
+        res_desc = classify_job(desc_match_job)
+        # Title: 5*1 + 2*0 + 1.50 = 6.50 >= 6.00 (passes)
+        self.assertEqual(len(res_title), 1)
+        self.assertEqual(res_title[0].match_score, Decimal("6.50"))
+        # Description only: 5*0 + 2*1 + 1.50 = 3.50 < 6.00 (rejected)
+        self.assertEqual(len(res_desc), 0)
+
+        # Reclassify after changing job content completely
+        seed_starter_rules()
+        title_match_job.title = "Playwright QA Automation Engineer"
+        title_match_job.description = "Own Selenium and pytest regression suites."
+        title_match_job.save(update_fields=["title", "description"])
+        classify_job(title_match_job)
+        assigned_names = list(
+            JobCategory.objects.filter(job=title_match_job).values_list(
+                "category__category_name", flat=True
+            )
+        )
+        self.assertEqual(assigned_names, ["QA & Testing"])
+        self.assertFalse(
+            JobCategory.objects.filter(job=title_match_job, category=cat).exists()
+        )
+
+    def test_internal_job_create_and_edit_hooks_render_badges(self):
+        seed_starter_rules()
+        company = Company.objects.create(
+            company_name="Orbit Tech",
+            company_status=Company.CompanyStatus.ACTIVE,
+        )
+        rec_user = User.objects.create_user(
+            email="cls_recruiter@orbit.example",
+            password="StrongPass!123",
+            account_role=User.AccountRole.RECRUITER,
+            account_status=User.AccountStatus.ACTIVE,
+        )
+        recruiter = Recruiter.objects.create(
+            user=rec_user,
+            linkedin_member_id="li-orbit-1",
+            linkedin_status=Recruiter.LinkedInStatus.CONNECTED,
+            approval_status=Recruiter.ApprovalStatus.APPROVED,
+        )
+        RecruiterEmployment.objects.create(
+            recruiter=recruiter,
+            company=company,
+            employer_name="Orbit Tech",
+            verification_method=RecruiterEmployment.VerificationMethod.MANUAL,
+            verification_status=RecruiterEmployment.VerificationStatus.VERIFIED,
+        )
+        self.client.force_login(rec_user)
+
+        create_resp = self.client.post(
+            reverse("jobs:internal_job_create"),
+            {
+                "title": "DevOps Kubernetes Engineer",
+                "job_type": Job.JobType.FULL_TIME,
+                "experience_level": Job.ExperienceLevel.SENIOR,
+                "location": "Remote",
+                "description": "Manage Terraform, Docker, and CI/CD pipelines on AWS.",
+            },
+            follow=True,
+        )
+        self.assertEqual(create_resp.status_code, 200)
+        created_job = Job.objects.get(title="DevOps Kubernetes Engineer")
+        self.assertTrue(
+            JobCategory.objects.filter(
+                job=created_job, category__category_name="DevOps & Cloud"
+            ).exists()
+        )
+        self.assertContains(create_resp, "DevOps &amp; Cloud")
+
+        # Edit job into Mobile Development -> category updates automatically
+        self.client.post(
+            reverse("jobs:internal_job_edit", args=[created_job.job_id]),
+            {
+                "title": "Flutter Mobile Developer",
+                "job_type": Job.JobType.FULL_TIME,
+                "experience_level": Job.ExperienceLevel.MID_LEVEL,
+                "location": "Pune",
+                "description": "Build Android and iOS apps with Dart and Kotlin.",
+            },
+        )
+        updated_cats = list(
+            JobCategory.objects.filter(job=created_job).values_list(
+                "category__category_name", flat=True
+            )
+        )
+        self.assertEqual(updated_cats, ["Mobile Development"])
+
+    @patch("apps.jobs.aggregators.base.requests.get")
+    def test_external_sync_hook_and_management_commands(self, mock_get):
+        out = StringIO()
+        call_command("seed_classification_rules", stdout=out)
+        self.assertIn("Seeded classification rules:", out.getvalue())
+
+        source = JobSource.objects.create(
+            source_name="Greenhouse: Neural Corp",
+            source_type=JobSource.SourceType.PUBLIC_API,
+            base_url="https://boards-api.greenhouse.io/v1/boards/neural/jobs?content=true",
+            is_enabled=True,
+        )
+        mock_get.return_value = _mock_response(
+            {
+                "jobs": [
+                    {
+                        "id": 9001,
+                        "title": "Machine Learning Engineer",
+                        "absolute_url": "https://boards.greenhouse.io/neural/jobs/9001",
+                        "location": {"name": "Bengaluru"},
+                        "content": "<p>Train PyTorch and TensorFlow deep learning models for NLP.</p>",
+                    }
+                ]
+            }
+        )
+        sync_job_source(source)
+        ext_job = ExternalJob.objects.select_related("job").get(
+            source=source, external_reference="9001"
+        )
+        self.assertTrue(
+            JobCategory.objects.filter(
+                job=ext_job.job, category__category_name="AI / Machine Learning"
+            ).exists()
+        )
+
+        # Delete classification rows and reclassify via `classify_jobs` command
+        JobCategory.objects.filter(job=ext_job.job).delete()
+        cmd_out = StringIO()
+        call_command("classify_jobs", f"--job-id={ext_job.job_id}", stdout=cmd_out)
+        self.assertIn("Classified 1 job(s).", cmd_out.getvalue())
+        self.assertTrue(
+            JobCategory.objects.filter(
+                job=ext_job.job, category__category_name="AI / Machine Learning"
+            ).exists()
+        )
+
+        # Reclassify all command
+        JobCategory.objects.filter(job=ext_job.job).delete()
+        all_out = StringIO()
+        call_command("classify_jobs", "--all", stdout=all_out)
+        self.assertTrue(JobCategory.objects.filter(job=ext_job.job).exists())

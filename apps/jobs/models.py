@@ -1,6 +1,10 @@
-"""Models mapped to existing hiresphere `jobs`, `internal_jobs`, and `job_status_history`."""
+"""Models mapped to existing hiresphere job, aggregation, and classification tables."""
 
+from decimal import Decimal
+
+from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 
 from apps.accounts.models import Recruiter
 from apps.companies.models import Company
@@ -234,3 +238,141 @@ class FetchLog(models.Model):
 
     def __str__(self):
         return f"{self.source.source_name} [{self.fetch_status}] @ {self.started_at:%Y-%m-%d %H:%M}"
+
+
+class RoleCategory(models.Model):
+    """Canonical job role category mapped to `role_categories`."""
+
+    category_id = models.BigAutoField(primary_key=True)
+    category_name = models.CharField(max_length=150, unique=True)
+    description = models.TextField(blank=True, null=True)
+
+    class Meta:
+        managed = False
+        db_table = "role_categories"
+        verbose_name = "Role Category"
+        verbose_name_plural = "Role Categories"
+        ordering = ("category_name",)
+
+    def __str__(self):
+        return self.category_name
+
+
+class Keyword(models.Model):
+    """Normalized skill/domain keyword mapped to `keywords`."""
+
+    keyword_id = models.BigAutoField(primary_key=True)
+    keyword_text = models.CharField(max_length=150, unique=True)
+
+    class Meta:
+        managed = False
+        db_table = "keywords"
+        verbose_name = "Keyword"
+        verbose_name_plural = "Keywords"
+        ordering = ("keyword_text",)
+
+    def clean(self):
+        self.keyword_text = (self.keyword_text or "").strip().lower()
+        if not self.keyword_text:
+            raise ValidationError({"keyword_text": "Keyword text cannot be blank."})
+
+    def save(self, *args, **kwargs):
+        self.keyword_text = (self.keyword_text or "").strip().lower()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.keyword_text
+
+
+class CategoryKeyword(models.Model):
+    """Weighted mapping between `RoleCategory` and `Keyword` mapped to `category_keywords`."""
+
+    pk = models.CompositePrimaryKey("category", "keyword")
+    category = models.ForeignKey(
+        RoleCategory,
+        on_delete=models.CASCADE,
+        db_column="category_id",
+        related_name="category_keywords",
+    )
+    keyword = models.ForeignKey(
+        Keyword,
+        on_delete=models.CASCADE,
+        db_column="keyword_id",
+        related_name="category_keywords",
+    )
+    weight = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("1.00"))
+
+    class Meta:
+        managed = False
+        db_table = "category_keywords"
+        verbose_name = "Category Keyword"
+        verbose_name_plural = "Category Keywords"
+
+    def clean(self):
+        if self.weight is not None and self.weight <= Decimal("0.00"):
+            raise ValidationError({"weight": "Keyword weight must be greater than 0.00."})
+
+    def __str__(self):
+        return f"{self.category.category_name} <- {self.keyword.keyword_text} ({self.weight})"
+
+
+class JobKeyword(models.Model):
+    """Per-job keyword match counts mapped to `job_keywords`."""
+
+    pk = models.CompositePrimaryKey("job", "keyword")
+    job = models.ForeignKey(
+        Job,
+        on_delete=models.CASCADE,
+        db_column="job_id",
+        related_name="job_keywords",
+    )
+    keyword = models.ForeignKey(
+        Keyword,
+        on_delete=models.CASCADE,
+        db_column="keyword_id",
+        related_name="job_keywords",
+    )
+    title_match_count = models.PositiveIntegerField(default=0)
+    description_match_count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        managed = False
+        db_table = "job_keywords"
+        verbose_name = "Job Keyword"
+        verbose_name_plural = "Job Keywords"
+
+    def __str__(self):
+        return (
+            f"Job #{self.job_id} [{self.keyword.keyword_text}]: "
+            f"T={self.title_match_count}, D={self.description_match_count}"
+        )
+
+
+class JobCategory(models.Model):
+    """Final computed category score per job mapped to `job_categories`."""
+
+    pk = models.CompositePrimaryKey("job", "category")
+    job = models.ForeignKey(
+        Job,
+        on_delete=models.CASCADE,
+        db_column="job_id",
+        related_name="job_categories",
+    )
+    category = models.ForeignKey(
+        RoleCategory,
+        on_delete=models.CASCADE,
+        db_column="category_id",
+        related_name="job_categories",
+    )
+    match_score = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0.00"))
+    classified_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        managed = False
+        db_table = "job_categories"
+        verbose_name = "Job Category"
+        verbose_name_plural = "Job Categories"
+        ordering = ("-match_score", "category__category_name")
+
+    def __str__(self):
+        return f"Job #{self.job_id} -> {self.category.category_name} ({self.match_score})"

@@ -33,7 +33,7 @@ This document defines the incremental, feature-by-feature development plan for *
 | 06 | Recruiter Verification & LinkedIn Integration | `docs/features/06_recruiter_verification.md` | 04, 05 | `COMPLETED` |
 | 07 | Internal Job Management & Status History | `docs/features/07_internal_job_management.md` | 05, 06 | `COMPLETED` |
 | 08 | External Job Aggregation & Fetch Logging | `docs/features/08_external_job_aggregation.md` | 01, 07 | `COMPLETED` |
-| 09 | Rule-Based Keyword Classification | `docs/features/09_keyword_classification.md` | 07, 08 | `AWAITING_APPROVAL` |
+| 09 | Rule-Based Keyword Classification | `docs/features/09_keyword_classification.md` | 07, 08 | `COMPLETED` |
 | 10 | Unified Job Search & Filtering | `docs/features/10_job_search_and_filtering.md` | 07, 08, 09 | `PLANNED` |
 | 11 | Saved Jobs (Bookmarks) | `docs/features/11_saved_jobs.md` | 03, 10 | `PLANNED` |
 | 12 | Job Applications (Internal & External Redirect) | `docs/features/12_job_applications.md` | 03, 07, 10 | `PLANNED` |

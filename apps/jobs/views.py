@@ -16,6 +16,7 @@ from apps.accounts.verification import get_verified_company
 from apps.jobs.forms import InternalJobForm, JobStatusUpdateForm
 from apps.jobs.models import InternalJob, Job, JobStatusHistory
 from apps.jobs.permissions import InternalJobOwnerMixin, VerifiedRecruiterMixin
+from apps.jobs.services.classification import classify_job
 
 
 def closing_date_to_expires_at(closing_date):
@@ -82,6 +83,9 @@ class JobDetailView(DetailView):
             {
                 "internal_detail": getattr(job, "internal_detail", None),
                 "external_detail": getattr(job, "external_detail", None),
+                "job_categories": job.job_categories.select_related("category").order_by(
+                    "-match_score", "category__category_name"
+                ),
                 "can_view_history": can_view_history,
                 "can_manage_job": can_manage_job,
                 "status_history": job.status_history.all() if can_view_history else None,
@@ -185,6 +189,7 @@ class InternalJobCreateView(VerifiedRecruiterMixin, FormView):
                 new_status=Job.Status.ACTIVE,
                 change_reason="Initial internal job posting",
             )
+            classify_job(job)
 
         messages.success(
             self.request,
@@ -268,6 +273,7 @@ class InternalJobUpdateView(InternalJobOwnerMixin, FormView):
             internal.salary_min = data.get("salary_min")
             internal.salary_max = data.get("salary_max")
             internal.save(update_fields=["closing_date", "salary_min", "salary_max"])
+            classify_job(job)
 
         messages.success(self.request, f"Updated job '{job.title}'.")
         return redirect("jobs:job_detail", job_id=job.job_id)
