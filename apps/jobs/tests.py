@@ -3,16 +3,20 @@
 from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
+import json
+from pathlib import Path
+import tempfile
 from unittest.mock import Mock, patch
 
 import requests
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.test import TestCase
+from django.db import connection
+from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.accounts.models import Recruiter
+from apps.accounts.models import Candidate, Recruiter
 from apps.companies.models import Company, RecruiterEmployment
 from apps.jobs.models import (
     CategoryKeyword,
@@ -27,7 +31,7 @@ from apps.jobs.models import (
     Keyword,
     RoleCategory,
 )
-from apps.jobs.services.aggregation import sync_job_source
+from apps.jobs.services.aggregation import sync_enabled_sources, sync_job_source
 from apps.jobs.services.classification import classify_job, seed_starter_rules
 
 User = get_user_model()
@@ -718,3 +722,329 @@ class RuleBasedClassificationTests(TestCase):
         all_out = StringIO()
         call_command("classify_jobs", "--all", stdout=all_out)
         self.assertTrue(JobCategory.objects.filter(job=ext_job.job).exists())
+
+
+class MultiCompanyAggregationTests(TestCase):
+    """Verify balanced 10-job targeting, seed command, expiry dates, and saved_jobs FK consistency."""
+
+    def test_seed_job_sources_idempotent_and_preserves_enabled_flag(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            seed_path = Path(tmpdir) / "sources.json"
+            seed_path.write_text(
+                json.dumps(
+                    [
+                        {
+                            "source_name": "Greenhouse: Discord",
+                            "source_type": "PUBLIC_API",
+                            "base_url": "https://boards-api.greenhouse.io/v1/boards/discord/jobs?content=true",
+                            "is_enabled": True,
+                        },
+                        {
+                            "source_name": "Lever: Spotify",
+                            "source_type": "PUBLIC_API",
+                            "base_url": "https://api.lever.co/v0/postings/spotify?mode=json",
+                            "is_enabled": True,
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            out1 = StringIO()
+            call_command("seed_job_sources", f"--file={seed_path}", stdout=out1)
+            self.assertEqual(JobSource.objects.count(), 2)
+            self.assertIn("created=2", out1.getvalue())
+
+            # Admin disables Spotify; re-seeding without --reset-enabled preserves disabled flag
+            spotify = JobSource.objects.get(source_name="Lever: Spotify")
+            spotify.is_enabled = False
+            spotify.save(update_fields=["is_enabled"])
+
+            out2 = StringIO()
+            call_command("seed_job_sources", f"--file={seed_path}", stdout=out2)
+            spotify.refresh_from_db()
+            self.assertFalse(spotify.is_enabled)
+            self.assertIn("created=0", out2.getvalue())
+
+    @patch("apps.jobs.aggregators.base.requests.get")
+    def test_balanced_ten_active_target_one_source_failure_and_historical_preservation(self, mock_get):
+        s_gh = JobSource.objects.create(
+            source_name="Greenhouse: Alpha",
+            source_type=JobSource.SourceType.PUBLIC_API,
+            base_url="https://boards-api.greenhouse.io/v1/boards/alpha/jobs?content=true",
+            is_enabled=True,
+        )
+        s_lever = JobSource.objects.create(
+            source_name="Lever: Beta",
+            source_type=JobSource.SourceType.PUBLIC_API,
+            base_url="https://api.lever.co/v0/postings/beta?mode=json",
+            is_enabled=True,
+        )
+        s_ashby = JobSource.objects.create(
+            source_name="Ashby: Gamma",
+            source_type=JobSource.SourceType.PUBLIC_API,
+            base_url="https://api.ashbyhq.com/posting-api/job-board/gamma",
+            is_enabled=True,
+        )
+        s_down = JobSource.objects.create(
+            source_name="Ashby: DownCo",
+            source_type=JobSource.SourceType.PUBLIC_API,
+            base_url="https://api.ashbyhq.com/posting-api/job-board/downco",
+            is_enabled=True,
+        )
+
+        gh_jobs = [
+            {
+                "id": f"gh-{i}",
+                "title": f"Backend Engineer {i}",
+                "absolute_url": f"https://boards.greenhouse.io/alpha/jobs/{i}",
+                "location": {"name": "Remote - " + ("A" * 240)},
+                "content": "<p>Python Django microservices.</p>",
+            }
+            for i in range(1, 9)
+        ]
+        lever_jobs = [
+            {
+                "id": f"lev-{i}",
+                "text": f"Frontend Engineer {i}",
+                "hostedUrl": f"https://jobs.lever.co/beta/lev-{i}",
+                "createdAt": 1775037600000,
+                "categories": {"commitment": "Full-time", "location": "Bengaluru"},
+                "descriptionPlain": "React and TypeScript UI.",
+            }
+            for i in range(1, 9)
+        ]
+        ashby_jobs = [
+            {
+                "id": f"ash-{i}",
+                "title": f"DevOps Engineer {i}",
+                "location": "Pune",
+                "isRemote": True,
+                "employmentType": "FullTime",
+                "descriptionPlain": "Kubernetes and Terraform.",
+                "publishedAt": "2026-04-02T09:30:00Z",
+                "jobUrl": f"https://jobs.ashbyhq.com/gamma/ash-{i}",
+                "isListed": True,
+            }
+            for i in range(1, 9)
+        ]
+        # Add 1 unlisted Ashby item and 1 already-expired Ashby item
+        ashby_jobs.append(
+            {
+                "id": "ash-unlisted",
+                "title": "Hidden Role",
+                "jobUrl": "https://jobs.ashbyhq.com/gamma/hidden",
+                "isListed": False,
+            }
+        )
+        ashby_jobs.append(
+            {
+                "id": "ash-past-due",
+                "title": "Expired Role",
+                "jobUrl": "https://jobs.ashbyhq.com/gamma/expired",
+                "expiresAt": "2020-01-01T00:00:00Z",
+                "isListed": True,
+            }
+        )
+
+        def router(url, **kwargs):
+            if "downco" in url:
+                raise requests.Timeout("DownCo timed out")
+            if "greenhouse" in url:
+                return _mock_response({"jobs": gh_jobs})
+            if "lever" in url:
+                return _mock_response(lever_jobs)
+            return _mock_response({"jobs": ashby_jobs})
+
+        mock_get.side_effect = router
+        t0 = timezone.now() - timedelta(hours=6)
+
+        summaries = sync_enabled_sources(now=t0, target_active=10)
+        summary_map = {s.source.source_name: s for s in summaries}
+        self.assertEqual(summary_map["Ashby: DownCo"].fetch_status, FetchLog.FetchStatus.FAILED)
+
+        # Target of 10 active jobs maintained evenly across the 3 healthy sources (3-4 each)
+        active_external = Job.objects.filter(
+            origin_type=Job.OriginType.EXTERNAL, status=Job.Status.ACTIVE
+        )
+        self.assertEqual(active_external.count(), 10)
+        self.assertEqual(ExternalJob.objects.filter(source=s_ashby).count(), 4)
+        self.assertEqual(ExternalJob.objects.filter(source=s_gh).count(), 3)
+        self.assertEqual(ExternalJob.objects.filter(source=s_lever).count(), 3)
+        self.assertFalse(ExternalJob.objects.filter(external_reference="ash-unlisted").exists())
+        self.assertFalse(ExternalJob.objects.filter(external_reference="ash-past-due").exists())
+        # Verify location sliced safely to <= 200 chars for MariaDB VARCHAR(200)
+        sample_gh = ExternalJob.objects.select_related("job").filter(source=s_gh).first()
+        self.assertLessEqual(len(sample_gh.job.location), 200)
+
+        # Running again is idempotent: 10 active jobs, 0 duplicates added
+        out = StringIO()
+        call_command("fetch_external_jobs", stdout=out)
+        self.assertEqual(
+            Job.objects.filter(origin_type=Job.OriginType.EXTERNAL, status=Job.Status.ACTIVE).count(),
+            10,
+        )
+        self.assertIn("active_external_jobs=10", out.getvalue())
+
+        # Verify historical preservation & active replenishment when jobs go missing twice:
+        # total DB external rows become 12 (>10) and active external jobs replenish back to 10!
+        gh_jobs_reduced = [j for j in gh_jobs if j["id"] not in {"gh-1", "gh-2"}]
+        tracked_ext = ExternalJob.objects.get(source=s_gh, external_reference="gh-1")
+        def router_missing(url, **kwargs):
+            if "downco" in url:
+                raise requests.Timeout("DownCo timed out")
+            if "greenhouse" in url:
+                return _mock_response({"jobs": gh_jobs_reduced})
+            if "lever" in url:
+                return _mock_response(lever_jobs)
+            return _mock_response({"jobs": ashby_jobs})
+
+        mock_get.side_effect = router_missing
+        after_cmd = timezone.now() + timedelta(hours=1)
+        sync_enabled_sources(now=after_cmd, target_active=10)
+        sync_enabled_sources(now=after_cmd + timedelta(hours=1), target_active=10)
+
+        tracked_ext.job.refresh_from_db()
+        self.assertEqual(tracked_ext.job.status, Job.Status.EXPIRED)
+
+        # Total stored external jobs > 10 (expired preserved + replacements), active == 10
+        self.assertEqual(
+            Job.objects.filter(origin_type=Job.OriginType.EXTERNAL, status=Job.Status.ACTIVE).count(),
+            10,
+        )
+        self.assertEqual(
+            Job.objects.filter(origin_type=Job.OriginType.EXTERNAL, status=Job.Status.EXPIRED).count(),
+            2,
+        )
+        self.assertEqual(ExternalJob.objects.count(), 12)
+
+    @patch("apps.jobs.aggregators.base.requests.get")
+    def test_fewer_than_ten_available_never_fabricates(self, mock_get):
+        JobSource.objects.create(
+            source_name="Greenhouse: TinyCo",
+            source_type=JobSource.SourceType.PUBLIC_API,
+            base_url="https://boards-api.greenhouse.io/v1/boards/tinyco/jobs?content=true",
+            is_enabled=True,
+        )
+        mock_get.return_value = _mock_response(
+            {
+                "jobs": [
+                    {
+                        "id": "only-1",
+                        "title": "Solo Engineer",
+                        "absolute_url": "https://boards.greenhouse.io/tinyco/jobs/1",
+                        "content": "<p>Python role.</p>",
+                    },
+                    {
+                        "id": "only-2",
+                        "title": "Second Engineer",
+                        "absolute_url": "https://boards.greenhouse.io/tinyco/jobs/2",
+                        "content": "<p>Django role.</p>",
+                    },
+                ]
+            }
+        )
+        sync_enabled_sources(target_active=10)
+        self.assertEqual(
+            Job.objects.filter(origin_type=Job.OriginType.EXTERNAL, status=Job.Status.ACTIVE).count(),
+            2,
+        )
+
+
+class SavedExternalJobConsistencyTests(TransactionTestCase):
+    """Verify expiring external jobs keeps existing `saved_jobs` FK references intact."""
+
+    @patch("apps.jobs.aggregators.base.requests.get")
+    def test_saved_external_job_preserved_when_marked_expired(self, mock_get):
+        created_temp_table = False
+        if "saved_jobs" not in connection.introspection.table_names():
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS saved_jobs (
+                        candidate_id BIGINT NOT NULL,
+                        job_id BIGINT NOT NULL,
+                        saved_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        PRIMARY KEY (candidate_id, job_id),
+                        CONSTRAINT fk_saved_candidate FOREIGN KEY (candidate_id) REFERENCES candidates (candidate_id),
+                        CONSTRAINT fk_saved_job FOREIGN KEY (job_id) REFERENCES jobs (job_id)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+                    """
+                )
+            created_temp_table = True
+
+        try:
+            source = JobSource.objects.create(
+                source_name="Greenhouse: SaveTestCo",
+                source_type=JobSource.SourceType.PUBLIC_API,
+                base_url="https://boards-api.greenhouse.io/v1/boards/savetest/jobs?content=true",
+                is_enabled=True,
+            )
+            t0 = timezone.now() - timedelta(hours=5)
+            mock_get.return_value = _mock_response(
+                {
+                    "jobs": [
+                        {
+                            "id": "keep-1",
+                            "title": "Keep Active Engineer",
+                            "absolute_url": "https://boards.greenhouse.io/savetest/jobs/1",
+                            "content": "<p>Python</p>",
+                        },
+                        {
+                            "id": "save-1",
+                            "title": "Saved Soon-To-Expire Engineer",
+                            "absolute_url": "https://boards.greenhouse.io/savetest/jobs/2",
+                            "content": "<p>Django</p>",
+                        },
+                    ]
+                }
+            )
+            sync_job_source(source, now=t0)
+            saved_ext = ExternalJob.objects.select_related("job").get(
+                source=source, external_reference="save-1"
+            )
+
+            cand_user = User.objects.create_user(
+                email="saver@example.com",
+                password="StrongPass!123",
+                account_role=User.AccountRole.CANDIDATE,
+                account_status=User.AccountStatus.ACTIVE,
+            )
+            cand = Candidate.objects.create(user=cand_user)
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "INSERT INTO saved_jobs (candidate_id, job_id) VALUES (%s, %s)",
+                    [cand.candidate_id, saved_ext.job_id],
+                )
+
+            # Next 2 clean fetches omit save-1 -> marked EXPIRED instead of deleting row
+            mock_get.return_value = _mock_response(
+                {
+                    "jobs": [
+                        {
+                            "id": "keep-1",
+                            "title": "Keep Active Engineer",
+                            "absolute_url": "https://boards.greenhouse.io/savetest/jobs/1",
+                            "content": "<p>Python</p>",
+                        }
+                    ]
+                }
+            )
+            sync_job_source(source, now=t0 + timedelta(hours=1))
+            sync_job_source(source, now=t0 + timedelta(hours=2))
+
+            saved_ext.job.refresh_from_db()
+            self.assertEqual(saved_ext.job.status, Job.Status.EXPIRED)
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT COUNT(*) FROM saved_jobs WHERE candidate_id = %s AND job_id = %s",
+                    [cand.candidate_id, saved_ext.job_id],
+                )
+                self.assertEqual(cursor.fetchone()[0], 1)
+
+            detail_resp = self.client.get(reverse("jobs:job_detail", args=[saved_ext.job_id]))
+            self.assertEqual(detail_resp.status_code, 200)
+            self.assertContains(detail_resp, "Listing Expired")
+        finally:
+            if created_temp_table:
+                with connection.cursor() as cursor:
+                    cursor.execute("DROP TABLE IF EXISTS saved_jobs;")

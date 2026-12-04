@@ -1,0 +1,50 @@
+[
+  {
+    "source_name": "Greenhouse: Discord",
+    "source_type": "PUBLIC_API",
+    "base_url": "https://boards-api.greenhouse.io/v1/boards/discord/jobs?content=true",
+    "is_enabled": true
+  },
+  {
+    "source_name": "Greenhouse: Figma",
+    "source_type": "PUBLIC_API",
+    "base_url": "https://boards-api.greenhouse.io/v1/boards/figma/jobs?content=true",
+    "is_enabled": true
+  },
+  {
+    "source_name": "Greenhouse: GitLab",
+    "source_type": "PUBLIC_API",
+    "base_url": "https://boards-api.greenhouse.io/v1/boards/gitlab/jobs?content=true",
+    "is_enabled": true
+  },
+  {
+    "source_name": "Lever: Palantir",
+    "source_type": "PUBLIC_API",
+    "base_url": "https://api.lever.co/v0/postings/palantir?mode=json",
+    "is_enabled": true
+  },
+  {
+    "source_name": "Lever: Spotify",
+    "source_type": "PUBLIC_API",
+    "base_url": "https://api.lever.co/v0/postings/spotify?mode=json",
+    "is_enabled": true
+  },
+  {
+    "source_name": "Ashby: Linear",
+    "source_type": "PUBLIC_API",
+    "base_url": "https://api.ashbyhq.com/posting-api/job-board/linear",
+    "is_enabled": true
+  },
+  {
+    "source_name": "Ashby: Supabase",
+    "source_type": "PUBLIC_API",
+    "base_url": "https://api.ashbyhq.com/posting-api/job-board/supabase",
+    "is_enabled": true
+  },
+  {
+    "source_name": "Ashby: Replit",
+    "source_type": "PUBLIC_API",
+    "base_url": "https://api.ashbyhq.com/posting-api/job-board/replit",
+    "is_enabled": true
+  }
+]

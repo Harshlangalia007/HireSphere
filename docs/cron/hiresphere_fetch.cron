@@ -1,0 +1,8 @@
+# HireSphere — External Job Aggregation Cron Schedule (Fedora / Linux)
+# Refreshes enabled ATS job boards every 6 hours without Celery, Redis, or Docker.
+#
+# Install for the application user with:
+#   crontab -e
+# and add the line below (adjust log path permissions if needed):
+
+0 */6 * * * cd /home/harshlangalia/Projects/HireSphere && /home/harshlangalia/Projects/HireSphere/.venv/bin/python manage.py fetch_external_jobs >> /home/harshlangalia/Projects/HireSphere/logs/fetch_external_jobs.log 2>&1

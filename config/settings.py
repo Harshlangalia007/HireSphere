@@ -141,4 +141,6 @@ LINKEDIN_REDIRECT_URI = os.getenv("LINKEDIN_REDIRECT_URI", "").strip()
 
 # External job aggregation configuration
 EXTERNAL_EXPIRY_MISSING_FETCHES = 2
+EXTERNAL_TARGET_ACTIVE_JOBS = 10
+EXTERNAL_JOB_SOURCES_SEED_FILE = BASE_DIR / "apps" / "jobs" / "data" / "job_sources_seed.json"
 

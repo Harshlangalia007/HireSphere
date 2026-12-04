@@ -87,3 +87,15 @@ INNER JOIN job_sources js ON js.source_id = ej.source_id
 WHERE j.origin_type = 'EXTERNAL'
 ORDER BY j.posted_at DESC
 LIMIT 20;
+
+-- 6. Balanced active external jobs distribution across companies (Target = 10 active)
+SELECT
+    js.source_name,
+    COUNT(CASE WHEN j.status = 'ACTIVE' THEN 1 END) AS active_jobs,
+    COUNT(CASE WHEN j.status = 'EXPIRED' THEN 1 END) AS expired_jobs,
+    COUNT(*) AS total_historical_jobs
+FROM job_sources js
+LEFT JOIN external_jobs ej ON ej.source_id = js.source_id
+LEFT JOIN jobs j ON j.job_id = ej.job_id
+GROUP BY js.source_id, js.source_name
+ORDER BY active_jobs DESC, js.source_name ASC;

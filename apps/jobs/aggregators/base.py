@@ -30,6 +30,7 @@ class NormalizedExternalJob:
     experience_level: str = Job.ExperienceLevel.MID_LEVEL
     source_company_name: str | None = None
     source_posted_at: datetime | None = None
+    source_expires_at: datetime | None = None
     raw_payload: dict[str, Any] | list[Any] | None = None
 
 
@@ -108,6 +109,39 @@ def parse_timestamp(value: str | int | float | None) -> datetime | None:
         if dt.tzinfo is None:
             return dt.replace(tzinfo=dt_timezone.utc)
         return dt.astimezone(dt_timezone.utc)
+    return None
+
+
+def normalize_location(raw_location: Any) -> str | None:
+    """Normalize optional location text cleanly within MariaDB `VARCHAR(200)`."""
+    if raw_location is None:
+        return None
+    text = str(raw_location).strip()
+    return text[:200] if text else None
+
+
+def is_explicitly_closed_item(item: dict[str, Any]) -> bool:
+    """Detect whether an ATS item explicitly flags the posting as closed or unlisted."""
+    if item.get("isListed") is False:
+        return True
+    raw_status = str(item.get("status") or "").strip().lower()
+    return raw_status in {"closed", "expired", "archived", "inactive", "filled"}
+
+
+def parse_expiry_timestamp(item: dict[str, Any]) -> datetime | None:
+    """Extract optional expiry/closing timestamp from common ATS payload keys."""
+    for key in (
+        "expiresAt",
+        "expires_at",
+        "closingDate",
+        "closing_date",
+        "applicationDeadline",
+        "deadline",
+    ):
+        if item.get(key):
+            parsed = parse_timestamp(item.get(key))
+            if parsed is not None:
+                return parsed
     return None
 
 
