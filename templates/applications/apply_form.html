@@ -1,0 +1,54 @@
+{% extends "base/base.html" %}
+
+{% block title %}Apply to {{ job.title }} — HireSphere{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="card border-0 shadow-sm mb-4">
+            <div class="card-body p-4">
+                <span class="badge text-bg-primary mb-2">Internal Application</span>
+                <h1 class="h3 fw-bold mb-1">Apply for {{ job.title }}</h1>
+                <p class="text-muted mb-3">
+                    <strong>{{ internal_detail.company.company_name }}</strong>
+                    {% if job.location %} &middot; {{ job.location }}{% endif %}
+                </p>
+
+                <div class="alert alert-light border small mb-4">
+                    <strong>Profile Resume Attached:</strong>
+                    {% if candidate.is_external_resume %}
+                        <a href="{{ candidate.resume_url }}" target="_blank" rel="noopener noreferrer">
+                            {{ candidate.resume_url }}
+                        </a>
+                    {% else %}
+                        Uploaded PDF resume on file
+                        (<a href="{% url 'accounts:candidate_resume_download' %}">download preview</a>).
+                    {% endif %}
+                    <span class="ms-2">
+                        (<a href="{% url 'accounts:candidate_profile' %}">Update Resume</a>)
+                    </span>
+                </div>
+
+                <form method="post">
+                    {% csrf_token %}
+                    <div class="mb-3">
+                        <label for="{{ form.cover_letter.id_for_label }}" class="form-label fw-semibold">
+                            {{ form.cover_letter.label }}
+                        </label>
+                        {{ form.cover_letter }}
+                        {% if form.cover_letter.errors %}
+                            <div class="text-danger small mt-1">{{ form.cover_letter.errors }}</div>
+                        {% endif %}
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button type="submit" class="btn btn-primary">Submit Application</button>
+                        <a href="{% url 'jobs:job_detail' job.job_id %}" class="btn btn-outline-secondary">
+                            Cancel
+                        </a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

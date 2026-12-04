@@ -36,7 +36,7 @@ This document defines the incremental, feature-by-feature development plan for *
 | 09 | Rule-Based Keyword Classification | `docs/features/09_keyword_classification.md` | 07, 08 | `COMPLETED` |
 | 10 | Unified Job Search & Filtering | `docs/features/10_job_search_and_filtering.md` | 07, 08, 09 | `COMPLETED` |
 | 11 | Saved Jobs (Bookmarks) | `docs/features/11_saved_jobs.md` | 03, 10 | `COMPLETED` |
-| 12 | Job Applications (Internal & External Redirect) | `docs/features/12_job_applications.md` | 03, 07, 10 | `AWAITING_APPROVAL` |
+| 12 | Job Applications (Internal & External Redirect) | `docs/features/12_job_applications.md` | 03, 07, 10 | `COMPLETED` |
 | 13 | Application Withdrawal & Reapplication | `docs/features/13_application_withdrawal_and_reapplication.md` | 12 | `PLANNED` |
 | 14 | Interview Round Management & Feedback | `docs/features/14_interview_management.md` | 12 | `PLANNED` |
 | 15 | Admin Management Dashboard | `docs/features/15_admin_dashboard.md` | 02–14 | `PLANNED` |
@@ -146,7 +146,7 @@ This document defines the incremental, feature-by-feature development plan for *
 - **Expected Deliverables**:
   - `applications` app with apply flow, candidate application tracker, recruiter applicant management views, and status validation.
 - **Testing Requirements**: Active internal job application, blocked application to expired/closed jobs, recruiter cross-company access denial.
-- **Status**: `AWAITING_APPROVAL`
+- **Status**: `COMPLETED`
 
 ### Feature 13 — Application Withdrawal & Reapplication
 - **Description**: Allow candidates to withdraw an active application and reapply to the same job afterward while preserving every attempt as a separate historical record (`Attempt 1: APPLIED -> WITHDRAWN`, `Attempt 2: APPLIED`) and blocking concurrent active attempts.

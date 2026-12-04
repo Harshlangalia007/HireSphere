@@ -138,7 +138,7 @@
                     {% if external_detail %}
                         {% if job.status == 'ACTIVE' %}
                             <a
-                                href="{{ external_detail.original_url }}"
+                                href="{% url 'applications:external_apply_redirect' job.job_id %}"
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 class="btn btn-primary"
@@ -154,9 +154,27 @@
                             </button>
                         {% endif %}
                     {% else %}
-                        <button type="button" class="btn btn-primary" disabled title="Available in Feature 12">
-                            Apply Now (Coming in Feature 12)
-                        </button>
+                        {% if job.status != 'ACTIVE' %}
+                            <button type="button" class="btn btn-secondary" disabled>
+                                Applications Closed ({{ job.status }})
+                            </button>
+                        {% elif candidate_application %}
+                            <a href="{% url 'applications:candidate_application_list' %}" class="btn btn-success">
+                                Applied ({{ candidate_application.get_application_status_display }})
+                            </a>
+                        {% elif user.is_authenticated and user.is_candidate %}
+                            <a href="{% url 'applications:apply_internal' job.job_id %}" class="btn btn-primary">
+                                Apply Now
+                            </a>
+                        {% elif not user.is_authenticated %}
+                            <a href="{% url 'accounts:login' %}?next={{ request.get_full_path|urlencode }}" class="btn btn-primary">
+                                Login as Candidate to Apply
+                            </a>
+                        {% else %}
+                            <button type="button" class="btn btn-outline-secondary" disabled>
+                                Candidates Only
+                            </button>
+                        {% endif %}
                     {% endif %}
                     {% if user.is_authenticated and user.is_candidate %}
                         <form method="post" action="{% url 'jobs:toggle_save_job' job.job_id %}" class="d-grid">
@@ -185,17 +203,25 @@
             </div>
         </div>
 
-        {% if can_manage_job %}
+        {% if can_manage_job or can_review_applicants %}
             <div class="card border-0 shadow-sm">
                 <div class="card-body p-4">
                     <h2 class="h6 text-uppercase text-muted fw-semibold mb-3">Recruiter Controls</h2>
                     <div class="d-grid gap-2 mb-3">
-                        <a href="{% url 'jobs:internal_job_edit' job.job_id %}" class="btn btn-outline-primary btn-sm">
-                            Edit Job Details
-                        </a>
+                        {% if can_review_applicants %}
+                            <a href="{% url 'applications:recruiter_job_applicants' job.job_id %}" class="btn btn-primary btn-sm">
+                                View Applicants
+                            </a>
+                        {% endif %}
+                        {% if can_manage_job %}
+                            <a href="{% url 'jobs:internal_job_edit' job.job_id %}" class="btn btn-outline-primary btn-sm">
+                                Edit Job Details
+                            </a>
+                        {% endif %}
                     </div>
 
-                    <form method="post" action="{% url 'jobs:internal_job_status' job.job_id %}">
+                    {% if can_manage_job %}
+                        <form method="post" action="{% url 'jobs:internal_job_status' job.job_id %}">
                         {% csrf_token %}
                         <div class="mb-2">
                             <label for="id_new_status" class="form-label small fw-semibold">Update Status</label>
@@ -217,7 +243,8 @@
                         <div class="d-grid">
                             <button type="submit" class="btn btn-dark btn-sm">Update Status</button>
                         </div>
-                    </form>
+                        </form>
+                    {% endif %}
                 </div>
             </div>
         {% endif %}

@@ -1,9 +1,9 @@
 # Feature 12 — Job Applications (Internal & External Redirect)
 
 - **Feature ID**: `12`
-- **Status**: `AWAITING_APPROVAL`
+- **Status**: `COMPLETED`
 - **Spec File**: `docs/features/12_job_applications.md`
-- **Dependencies**: Feature 03 (`COMPLETED`), Feature 07 (`COMPLETED`), Feature 10 (`AWAITING_APPROVAL`)
+- **Dependencies**: Feature 03 (`COMPLETED`), Feature 07 (`COMPLETED`), Feature 10 (`COMPLETED`)
 
 ---
 
@@ -91,12 +91,12 @@ Build the `applications` app enabling authenticated candidates (`CANDIDATE`) to 
 
 ## 7. Acceptance Criteria
 
-- [ ] `Application` model and `applications.0001_initial` align cleanly with MariaDB `applications` (`makemigrations --check --dry-run` passes).
-- [ ] Candidates can apply to active internal jobs, view `/applications/my/`, and are safely blocked from duplicate active applications or non-active/external internal submissions.
-- [ ] External jobs redirect cleanly to validated external URLs when `ACTIVE` and block apply when `EXPIRED`.
-- [ ] Verified company recruiters can view applicants, access applicant resumes, and update valid application statuses while cross-company recruiters get `403`.
-- [ ] `docs/sql/12_applications_queries.sql` documents explicit MariaDB queries for candidate tracking and recruiter pipeline counts.
-- [ ] All Feature 12 tests pass against MariaDB (`test_hiresphere`).
+- [x] `Application` model and `applications.0001_initial` align cleanly with MariaDB `applications` (`makemigrations --check --dry-run` passes).
+- [x] Candidates can apply to active internal jobs, view `/applications/my/`, and are safely blocked from duplicate active applications or non-active/external internal submissions.
+- [x] External jobs redirect cleanly to validated external URLs when `ACTIVE` and block apply when `EXPIRED`.
+- [x] Verified company recruiters can view applicants, access applicant resumes, and update valid application statuses while cross-company recruiters get `403`.
+- [x] `docs/sql/12_applications_queries.sql` documents explicit MariaDB queries for candidate tracking and recruiter pipeline counts.
+- [x] All Feature 12 tests pass against MariaDB (`test_hiresphere`).
 
 ---
 

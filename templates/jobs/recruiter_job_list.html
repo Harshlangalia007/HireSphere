@@ -65,6 +65,9 @@
                                 <td class="text-end">
                                     {% if item.company_id == verified_company.company_id %}
                                         <div class="d-inline-flex gap-1">
+                                            <a href="{% url 'applications:recruiter_job_applicants' item.job.job_id %}" class="btn btn-outline-dark btn-sm">
+                                                Applicants ({{ item.application_count }})
+                                            </a>
                                             <a href="{% url 'jobs:internal_job_edit' item.job.job_id %}" class="btn btn-outline-primary btn-sm">
                                                 Edit
                                             </a>

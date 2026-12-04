@@ -4,7 +4,7 @@ from datetime import datetime, time
 
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Max, Q
+from django.db.models import Count, Max, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
@@ -16,6 +16,7 @@ from django.views.generic import DetailView, FormView, ListView
 from apps.accounts.models import Candidate, Recruiter, User
 from apps.accounts.permissions import RoleRequiredMixin
 from apps.accounts.verification import get_verified_company
+from apps.applications.models import Application
 from apps.jobs.forms import InternalJobForm, JobFilterForm, JobStatusUpdateForm
 from apps.jobs.models import InternalJob, Job, JobStatusHistory, SavedJob
 from apps.jobs.permissions import InternalJobOwnerMixin, VerifiedRecruiterMixin
@@ -91,10 +92,25 @@ class JobDetailView(DetailView):
             )
 
         is_saved = False
+        candidate_application = None
+        can_review_applicants = False
         user = self.request.user
         if user.is_authenticated and user.is_candidate:
             candidate = _get_or_create_candidate_profile(user)
             is_saved = SavedJob.objects.filter(candidate=candidate, job=job).exists()
+            if hasattr(job, "internal_detail"):
+                candidate_application = (
+                    Application.objects.filter(candidate=candidate, job=job.internal_detail)
+                    .exclude(application_status=Application.ApplicationStatus.WITHDRAWN)
+                    .first()
+                )
+        elif user.is_authenticated and user.is_recruiter and hasattr(job, "internal_detail"):
+            recruiter = getattr(user, "recruiter_profile", None)
+            rec_company = get_verified_company(recruiter) if recruiter is not None else None
+            can_review_applicants = (
+                rec_company is not None
+                and rec_company.company_id == job.internal_detail.company_id
+            )
 
         context.update(
             {
@@ -104,8 +120,10 @@ class JobDetailView(DetailView):
                     "-match_score", "category__category_name"
                 ),
                 "is_saved": is_saved,
+                "candidate_application": candidate_application,
                 "can_view_history": can_view_history,
                 "can_manage_job": can_manage_job,
+                "can_review_applicants": can_review_applicants,
                 "status_history": job.status_history.all() if can_view_history else None,
             }
         )
@@ -125,8 +143,10 @@ class RecruiterJobListView(VerifiedRecruiterMixin, ListView):
         self.recruiter = recruiter
         self.verified_company = get_verified_company(recruiter)
 
-        qs = InternalJob.objects.filter(posted_by=recruiter).select_related(
-            "job", "company"
+        qs = (
+            InternalJob.objects.filter(posted_by=recruiter)
+            .select_related("job", "company")
+            .annotate(application_count=Count("applications"))
         )
         status_filter = (self.request.GET.get("status") or "ALL").strip().upper()
         if status_filter in Job.Status.values:
